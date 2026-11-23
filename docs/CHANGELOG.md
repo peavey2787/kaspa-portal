@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Every lockfile takes `url` 2.5.9, which fixes RUSTSEC-2026-0592: `Url::origin()`
+  overflowed the stack on nested `blob:` URLs. The ci workflow moves to
+  `actions/checkout@v6`, `setup-python@v6` and `setup-node@v5`, which run on
+  Node.js 24. GitHub had warned that the older versions run on the deprecated
+  Node.js 20.
 - Both run-all scripts check the formatting of the `qa/` workspace, as CI
   does. Before, a misformatted QA test passed locally and failed CI.
 - A covenant deposit can be held to the exact amount asked for.
