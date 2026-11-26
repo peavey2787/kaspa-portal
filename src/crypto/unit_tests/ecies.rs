@@ -96,11 +96,33 @@ fn the_key_is_bound_to_the_ephemeral_and_recipient_public_keys() {
     let shared = shared_x(eph_point, &sk.to_nonzero_scalar());
     let mut hasher = Blake2b256::new();
     hasher.update(b"KaspaPortal-ECIES-v1");
-    hasher.update(&shared.0);
+    hasher.update(&*shared);
     let unbound: [u8; 32] = hasher.finalize();
     assert_eq!(
         open(&unbound, &ct[33..45], &ct[45..]),
         Err("decryption failed")
     );
     assert_eq!(decrypt(&priv_bytes, &ct).unwrap(), b"bound");
+}
+
+#[test]
+fn a_valid_header_without_a_full_tag_is_too_short() {
+    let priv_bytes = [0x42u8; 32];
+    let sk = SecretKey::from_slice(&priv_bytes).unwrap();
+    let xonly = xonly(&(ProjectivePoint::GENERATOR * *sk.to_nonzero_scalar()).to_affine());
+    let ct = encrypt(&xonly, b"", &[0x5a; 44]).unwrap();
+    assert_eq!(ct.len(), HEADER_LEN + TAG_LEN);
+    assert_eq!(decrypt(&priv_bytes, &ct), Ok(Vec::new()));
+    assert_eq!(
+        decrypt(&priv_bytes, &ct[..ct.len() - 1]),
+        Err("ciphertext too short")
+    );
+}
+
+#[test]
+fn the_shared_x_is_the_ecdh_x_coordinate() {
+    let sk = SecretKey::from_slice(&[0x42u8; 32]).unwrap();
+    let scalar: Scalar = *sk.to_nonzero_scalar();
+    let expected = xonly(&(ProjectivePoint::GENERATOR * scalar).to_affine());
+    assert_eq!(*shared_x(AffinePoint::GENERATOR, &scalar), expected);
 }

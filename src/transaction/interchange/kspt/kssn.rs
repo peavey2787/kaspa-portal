@@ -34,11 +34,6 @@ fn read_response_count(reader: &mut Reader<'_>) -> Result<usize, PsktError> {
     if count > MAX_INPUTS {
         return Err(PsktError::TooManySignatures);
     }
-    // The declared count is untrusted: it is honoured only when the envelope
-    // actually holds that many records, before anything is allocated for it.
-    if count > reader.remaining() / RECORD_SIZE {
-        return Err(PsktError::BufferTooShort);
-    }
     Ok(count)
 }
 
@@ -116,20 +111,20 @@ impl SignedResponse {
     pub fn parse(data: &[u8]) -> Result<Self, PsktError> {
         let mut reader = Reader::new(data);
         let count = read_response_count(&mut reader)?;
-        let mut response = Self {
-            signatures: Vec::new(),
-        };
-        response
-            .signatures
-            .try_reserve(count)
-            .map_err(|_| PsktError::TooManySignatures)?;
-        for _ in 0..count {
-            response.signatures.push(read_input_signature(&mut reader)?);
-        }
+        // The declared count is untrusted: its records are taken from the
+        // envelope before anything is allocated for them.
+        let records = reader.bytes(count * RECORD_SIZE)?;
         if reader.remaining() != 0 {
             return Err(PsktError::TrailingData);
         }
-        reject_duplicate_inputs(&response.signatures)?;
-        Ok(response)
+        let mut signatures = Vec::new();
+        signatures
+            .try_reserve_exact(count)
+            .map_err(|_| PsktError::TooManySignatures)?;
+        for record in records.chunks_exact(RECORD_SIZE) {
+            signatures.push(read_input_signature(&mut Reader::new(record))?);
+        }
+        reject_duplicate_inputs(&signatures)?;
+        Ok(Self { signatures })
     }
 }

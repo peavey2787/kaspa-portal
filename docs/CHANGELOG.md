@@ -28,9 +28,12 @@ both.
   smallest-memory configuration. Ciphertext under the old v1 profile no
   longer opens; readers accept only v2 (host, 64 MiB) and v3.
   `meets_v1_minimum` is gone.
-- A KSSN envelope's signature count is checked against `MAX_INPUTS` and the
-  bytes actually present before anything is allocated, and an envelope that
-  signs one input twice is refused.
+- KSSN envelopes:
+  - The signature count is checked against `MAX_INPUTS`.
+  - The declared records are taken from the envelope before anything is
+    allocated for them.
+  - Trailing bytes are refused before any record is read.
+  - An envelope that signs one input twice is refused.
 - More secrets are cleared after use:
   - BIP32 child derivation, BIP85, covenant keys, xprv/kpub encoding and the
     BIP39 seed;

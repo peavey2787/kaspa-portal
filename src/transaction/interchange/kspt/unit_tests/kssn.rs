@@ -1,4 +1,4 @@
-use crate::transaction::model::SigHashType;
+use crate::transaction::model::{SigHashType, MAX_INPUTS};
 
 use super::super::{PsktError, SignedResponse};
 
@@ -126,5 +126,28 @@ fn kssn_parser_refuses_a_count_the_envelope_cannot_hold_before_allocating() {
     assert_eq!(
         SignedResponse::parse(&wire[..len]).unwrap_err(),
         PsktError::BufferTooShort
+    );
+}
+
+#[test]
+fn kssn_parser_accepts_one_signature_for_every_possible_input_and_no_more() {
+    let count = u32::try_from(MAX_INPUTS).unwrap();
+    let mut wire = Vec::new();
+    wire.extend_from_slice(b"KSSN");
+    wire.push(1);
+    wire.extend_from_slice(&count.to_le_bytes());
+    for input_index in 0..count {
+        wire.extend_from_slice(&input_index.to_le_bytes());
+        wire.push(SigHashType::All.to_byte());
+        wire.extend_from_slice(&[0x42; 64]);
+    }
+    let full = SignedResponse::parse(&wire).expect("a KSSN signing every input");
+    assert_eq!(full.signatures.len(), MAX_INPUTS);
+    assert_eq!(full.signatures[MAX_INPUTS - 1].input_index, count - 1);
+
+    wire[5..9].copy_from_slice(&(count + 1).to_le_bytes());
+    assert_eq!(
+        SignedResponse::parse(&wire).unwrap_err(),
+        PsktError::TooManySignatures
     );
 }

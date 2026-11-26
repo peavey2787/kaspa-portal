@@ -103,6 +103,18 @@ fn encoding_round_trips_empty_partial_and_wrapped_ledgers() {
 }
 
 #[test]
+fn a_full_ledger_fills_its_encoding_to_the_last_byte() {
+    let mut ledger = InputClaimLedger::new();
+    for index in 0..u32::try_from(CAPACITY).unwrap() {
+        ledger.admit(&KEY, &spending(&[(0x07, index, 1)])).unwrap();
+    }
+    let mut bytes = [0u8; ENCODED_LEN];
+    ledger.encode(&mut bytes);
+    // Persisted ledgers are sized from ENCODED_LEN, so it must not leave slack.
+    assert_ne!(bytes[ENCODED_LEN - ENTRY_LEN..], [0u8; ENTRY_LEN]);
+}
+
+#[test]
 fn decoding_refuses_every_encoding_encode_cannot_write() {
     let mut ledger = InputClaimLedger::new();
     ledger.admit(&KEY, &spending(&[(0x01, 0, 100)])).unwrap();

@@ -27,7 +27,7 @@ use k256::{
     elliptic_curve::sec1::{FromSec1Point, ToSec1Point},
     AffinePoint, ProjectivePoint, Scalar, Sec1Point, SecretKey,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const KDF_DOMAIN: &[u8] = b"KaspaPortal-ECIES-v2";
 const EPHEMERAL_LEN: usize = 33;
@@ -97,35 +97,26 @@ pub fn decrypt(private_key: &[u8; 32], ciphertext_wire: &[u8]) -> Result<Vec<u8>
     opened
 }
 
-/// The ECDH shared x-coordinate `x(scalar · point)`; the encoded point that
-/// held it is cleared before returning.
-fn shared_x(point: AffinePoint, scalar: &Scalar) -> SharedX {
+/// The ECDH shared x-coordinate `x(scalar · point)`, cleared when dropped;
+/// the encoded point that held it is cleared before returning.
+fn shared_x(point: AffinePoint, scalar: &Scalar) -> Zeroizing<[u8; 32]> {
     let mut encoded = (ProjectivePoint::from(point) * *scalar)
         .to_affine()
         .to_sec1_point(true);
-    let mut x = [0u8; 32];
+    let mut x = Zeroizing::new([0u8; 32]);
     x.copy_from_slice(&encoded.as_bytes()[1..33]);
     encoded.zeroize();
-    SharedX(x)
-}
-
-/// A shared ECDH x-coordinate, cleared when dropped.
-struct SharedX([u8; 32]);
-
-impl Drop for SharedX {
-    fn drop(&mut self) {
-        zeroize_bytes(&mut self.0);
-    }
+    x
 }
 
 /// `BLAKE2b-256(domain ‖ ephemeral_pub ‖ recipient_xonly ‖ shared_x)`: the
 /// key commits to both public keys, so it is specific to this exchange.
-fn derive_key(shared: &SharedX, eph_pub: &[u8], recipient_xonly: &[u8; 32]) -> [u8; 32] {
+fn derive_key(shared_x: &[u8; 32], eph_pub: &[u8], recipient_xonly: &[u8; 32]) -> [u8; 32] {
     let mut hasher = Blake2b256::new();
     hasher.update(KDF_DOMAIN);
     hasher.update(eph_pub);
     hasher.update(recipient_xonly);
-    hasher.update(&shared.0);
+    hasher.update(shared_x);
     hasher.finalize()
 }
 

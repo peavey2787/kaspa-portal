@@ -180,6 +180,18 @@ fn locktime_parser_refuses_pushdata1_and_pushdata2_numbers() {
 }
 
 #[test]
+fn locktime_parser_refuses_negative_and_zero_padded_direct_pushes() {
+    // Negative zero, a set sign bit, and a zero pushed as one byte instead of
+    // OP_0 are all operands consensus refuses.
+    const NOT_MINIMAL: &str = "Script integer is negative or not minimally encoded";
+    for push in [&[0x01, 0x80][..], &[0x02, 0x01, 0x80], &[0x01, 0x00]] {
+        let mut cltv = push.to_vec();
+        cltv.push(0xb0);
+        assert_eq!(extract_cltv_locktime(&cltv).unwrap_err(), NOT_MINIMAL);
+    }
+}
+
+#[test]
 fn script_walker_covers_all_push_widths_and_truncation() {
     use super::walk::{contains_opcode_pair, item_end};
 

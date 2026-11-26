@@ -356,6 +356,14 @@ fn ecdsa_addresses_pay_a_compressed_key_and_round_trip_through_their_script() {
         address_to_script_pubkey(&unpayable).unwrap_err(),
         "ECDSA address does not name a valid public key"
     );
+    // A compressed-key prefix does not make an off-curve x-coordinate payable.
+    let mut off_curve = [0xff; 33];
+    off_curve[0] = 0x02;
+    let unpayable = encode_address_bytes(&off_curve, AddressType::P2pkEcdsa as u8, "kaspa");
+    assert_eq!(
+        address_to_script_pubkey(&unpayable).unwrap_err(),
+        "ECDSA address does not name a valid public key"
+    );
 }
 
 #[test]
@@ -366,4 +374,11 @@ fn address_text_longer_than_any_address_is_refused_before_decoding() {
         "Address too long"
     );
     assert!(!validate_kaspa_address(long.as_bytes()));
+
+    let longest = format!("kaspa:{}", "q".repeat(MAX_ADDR_LEN - "kaspa:".len()));
+    assert_eq!(longest.len(), MAX_ADDR_LEN);
+    assert_ne!(
+        address_to_script_pubkey(&longest).unwrap_err(),
+        "Address too long"
+    );
 }

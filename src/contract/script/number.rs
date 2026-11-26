@@ -67,7 +67,6 @@ fn is_minimal_push(element: &Element<'_>) -> bool {
 /// clear. The empty encoding is zero.
 fn is_minimal_non_negative(data: &[u8]) -> bool {
     match data {
-        [] => true,
         [.., last] if last & 0x80 != 0 => false,
         [.., previous, 0] => previous & 0x80 != 0,
         [0] => false,
