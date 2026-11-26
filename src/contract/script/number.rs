@@ -1,6 +1,7 @@
 use super::opcode;
 #[cfg(not(feature = "std"))]
 use crate::alloc_prelude::*;
+use crate::primitives::script::Element;
 
 pub fn push_int(script: &mut Vec<u8>, value: u64) {
     if value == 0 {
@@ -28,6 +29,9 @@ pub(super) enum ScriptItem {
     Opcode,
     Integer(u64),
     OversizedInteger,
+    /// A number consensus would refuse as an operand: negative, or not pushed
+    /// and encoded minimally.
+    NonCanonicalInteger,
 }
 
 #[must_use]
@@ -37,11 +41,37 @@ fn read_script_int(data: &[u8]) -> u64 {
     u64::from_le_bytes(bytes)
 }
 
-fn classify_push(data: &[u8]) -> ScriptItem {
-    if data.len() > 8 {
+/// A push of at most eight bytes, read as Kaspa reads a script number.
+fn classify_push(element: &Element<'_>) -> ScriptItem {
+    if element.data.len() > 8 {
         ScriptItem::OversizedInteger
+    } else if is_minimal_push(element) && is_minimal_non_negative(element.data) {
+        ScriptItem::Integer(read_script_int(element.data))
     } else {
-        ScriptItem::Integer(read_script_int(data))
+        ScriptItem::NonCanonicalInteger
+    }
+}
+
+/// Whether a push of at most eight bytes uses the opcode consensus requires:
+/// `OP_0` for no bytes, `OP_1NEGATE`/`OP_1..=OP_16` for the values they name,
+/// and otherwise the direct push of exactly its length.
+fn is_minimal_push(element: &Element<'_>) -> bool {
+    match element.data {
+        [] => element.opcode == opcode::OP_0,
+        [1..=16 | 0x81] => false,
+        data => usize::from(element.opcode) == data.len(),
+    }
+}
+
+/// Little-endian sign-magnitude with no redundant high byte, and the sign bit
+/// clear. The empty encoding is zero.
+fn is_minimal_non_negative(data: &[u8]) -> bool {
+    match data {
+        [] => true,
+        [.., last] if last & 0x80 != 0 => false,
+        [.., previous, 0] => previous & 0x80 != 0,
+        [0] => false,
+        _ => true,
     }
 }
 
@@ -55,30 +85,31 @@ pub(super) fn next_script_item(
     Ok((next, classify_element(&element)))
 }
 
-fn classify_element(element: &crate::primitives::script::Element<'_>) -> ScriptItem {
+fn classify_element(element: &Element<'_>) -> ScriptItem {
     match element.opcode {
-        _ if element.is_push() => classify_push(element.data),
+        _ if element.is_push() => classify_push(element),
         opcode @ opcode::OP_1..=opcode::OP_16 => {
             ScriptItem::Integer(u64::from(opcode - opcode::OP_1 + 1))
         }
+        opcode::OP_1NEGATE => ScriptItem::NonCanonicalInteger,
         _ => ScriptItem::Opcode,
     }
 }
 
 /// The non-negative integer an element pushes: `OP_0`, `OP_1..=OP_16`, or
-/// little-endian bytes (a trailing zero sign byte is allowed, which a ninth
-/// byte needs above `i64::MAX`; dropping it never changes the value).
-/// Callers rebuild the script to reject non-minimal encodings.
-pub(crate) fn element_integer(element: &crate::primitives::script::Element<'_>) -> Option<u64> {
-    let element = match element.data {
-        [value @ .., 0] => crate::primitives::script::Element {
-            opcode: element.opcode,
-            data: value,
-        },
-        _ => *element,
-    };
-    match classify_element(&element) {
-        ScriptItem::Integer(value) => Some(value),
+/// up to eight little-endian bytes (a trailing zero sign byte is allowed,
+/// which a ninth byte needs above `i64::MAX`; dropping it never changes the
+/// value). Callers rebuild the script to reject non-minimal encodings.
+pub(crate) fn element_integer(element: &Element<'_>) -> Option<u64> {
+    match element.opcode {
+        _ if element.is_push() => {
+            let data = match element.data {
+                [value @ .., 0] => value,
+                data => data,
+            };
+            (data.len() <= 8).then(|| read_script_int(data))
+        }
+        opcode @ opcode::OP_1..=opcode::OP_16 => Some(u64::from(opcode - opcode::OP_1 + 1)),
         _ => None,
     }
 }
@@ -97,6 +128,9 @@ pub(crate) fn find_preceding_script_integer(
             return match previous {
                 ScriptItem::Integer(value) => Ok(Some(value)),
                 ScriptItem::OversizedInteger => Err("Script integer exceeds 8 bytes".to_string()),
+                ScriptItem::NonCanonicalInteger => {
+                    Err("Script integer is negative or not minimally encoded".to_string())
+                }
                 ScriptItem::Opcode => Ok(None),
             };
         }

@@ -17,6 +17,8 @@
 
 use sha2::{Digest, Sha256};
 
+use crate::primitives::bytes::zeroize_bytes;
+
 /// Bitcoin base58 alphabet
 const BASE58_ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -64,7 +66,8 @@ pub(crate) fn base58_encode(data: &[u8], out: &mut [u8]) -> Result<usize, Base58
             }
             total
         });
-    digits.fill(0);
+    zeroize_bytes(&mut digits);
+    zeroize_bytes(&mut number);
     result
 }
 
@@ -113,7 +116,7 @@ pub(crate) fn base58check_encode(data: &[u8], out: &mut [u8]) -> Result<usize, B
     buf[..data.len()].copy_from_slice(data);
     buf[data.len()..total_len].copy_from_slice(&sha256d(data)[..4]);
     let result = base58_encode(&buf[..total_len], out);
-    buf.fill(0);
+    zeroize_bytes(&mut buf);
     result
 }
 
@@ -147,12 +150,24 @@ pub(crate) fn base58_decode(
     if input.is_empty() {
         return Err(Base58Error::Empty);
     }
-    let leading_zeroes = input.iter().take_while(|byte| **byte == b'1').count();
     let mut number = [0u8; MAX_BASE58_BYTES];
+    let result = decode_into(input, &mut number, out);
+    zeroize_bytes(&mut number);
+    result
+}
+
+/// Accumulate `input` in `number`, then write the leading zeroes and the
+/// big-endian value to `out`. The caller clears `number` on every path.
+fn decode_into(
+    input: &[u8],
+    number: &mut [u8; MAX_BASE58_BYTES],
+    out: &mut [u8; MAX_BASE58_BYTES],
+) -> Result<usize, Base58Error> {
+    let leading_zeroes = input.iter().take_while(|byte| **byte == b'1').count();
     let mut number_len = 0usize;
     for byte in input {
         let digit = base58_char_value(*byte).ok_or(Base58Error::InvalidCharacter)?;
-        number_len = mul_add_base58(&mut number, number_len, digit)?;
+        number_len = mul_add_base58(number, number_len, digit)?;
     }
     let total = leading_zeroes
         .checked_add(number_len)
@@ -193,13 +208,14 @@ pub(crate) fn base58check_decode(
     out: &mut [u8; MAX_BASE58_BYTES],
 ) -> Result<usize, Base58Error> {
     let mut raw = [0u8; MAX_BASE58_BYTES];
-    let raw_len = base58_decode(input, &mut raw)?;
-    let payload_len = raw_len.checked_sub(4).ok_or(Base58Error::InvalidChecksum)?;
-    if payload_len == 0 || raw[payload_len..raw_len] != sha256d(&raw[..payload_len])[..4] {
-        raw.fill(0);
-        return Err(Base58Error::InvalidChecksum);
-    }
-    out[..payload_len].copy_from_slice(&raw[..payload_len]);
-    raw.fill(0);
-    Ok(payload_len)
+    let result = base58_decode(input, &mut raw).and_then(|raw_len| {
+        let payload_len = raw_len.checked_sub(4).ok_or(Base58Error::InvalidChecksum)?;
+        if payload_len == 0 || raw[payload_len..raw_len] != sha256d(&raw[..payload_len])[..4] {
+            return Err(Base58Error::InvalidChecksum);
+        }
+        out[..payload_len].copy_from_slice(&raw[..payload_len]);
+        Ok(payload_len)
+    });
+    zeroize_bytes(&mut raw);
+    result
 }

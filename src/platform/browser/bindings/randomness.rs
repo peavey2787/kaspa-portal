@@ -1,6 +1,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::{
+    platform::browser::bindings::hex_args::{bytes_hex, fixed32, secret32},
     primitives::NetworkId,
     randomness::{
         beacon::{BeaconRequest, BeaconResult},
@@ -166,8 +167,7 @@ impl WasmRandomness {
         proof_hex: &str,
     ) -> core::result::Result<String, JsValue> {
         let public = fixed32(public_hex, "VRF public key")?;
-        let proof =
-            hex::decode(proof_hex).map_err(|error| js(format!("invalid VRF proof: {error}")))?;
+        let proof = bytes_hex(proof_hex, "VRF proof")?;
         let output = self
             .inner
             .vrf()
@@ -178,14 +178,10 @@ impl WasmRandomness {
 }
 
 fn secret(value: &str) -> core::result::Result<VrfSecretKey, JsValue> {
-    Ok(VrfSecretKey::from_bytes(fixed32(value, "VRF secret key")?))
-}
-
-fn fixed32(value: &str, name: &str) -> core::result::Result<[u8; 32], JsValue> {
-    let bytes = hex::decode(value).map_err(|error| js(format!("invalid {name}: {error}")))?;
-    bytes
-        .try_into()
-        .map_err(|_| js(format!("{name} must be 32 bytes")))
+    Ok(VrfSecretKey::from_bytes(*secret32(
+        value,
+        "VRF secret key",
+    )?))
 }
 
 fn parse_network(value: &str) -> core::result::Result<NetworkId, JsValue> {

@@ -8,6 +8,7 @@ use crate::contract::{
     shipping_escrow::ShippingEscrowScriptRequest,
     ContractApi,
 };
+use crate::platform::browser::bindings::hex_args::{bytes_hex, fixed, fixed32};
 
 #[wasm_bindgen(js_name = KaspaContract)]
 pub struct WasmContract {
@@ -78,7 +79,7 @@ impl WasmContract {
                 &fixed32(claimer_hex, "claimer")?,
                 &claimer_spk,
                 decimal(refund_daa, "refund DAA")?,
-                &fixed16(salt_hex, "private swap salt")?,
+                &fixed::<16>(salt_hex, "private swap salt")?,
             )
             .map_err(js_error)
     }
@@ -95,7 +96,7 @@ impl WasmContract {
             &fixed32(owner_hex, "owner")?,
             decimal(threshold_sompi, "threshold")?,
             decimal(deadline_daa, "deadline DAA")?,
-            &fixed8(salt_hex, "piggy-bank salt")?,
+            &fixed::<8>(salt_hex, "piggy-bank salt")?,
         ))
     }
 
@@ -174,7 +175,7 @@ impl WasmContract {
         let contributor = fixed32(contributor_hex, "contributor")?;
         let verifying_key_hash = fixed32(verifying_key_hash_hex, "verifying key hash")?;
         let organizer_spk = bytes_hex(organizer_spk_hex, "organizer script")?;
-        let salt = fixed8(salt_hex, "crowdfund salt")?;
+        let salt = fixed::<8>(salt_hex, "crowdfund salt")?;
         self.inner
             .crowdfund()
             .redeem_script(CrowdfundScript {
@@ -255,7 +256,7 @@ impl WasmContract {
         let deliverer = fixed32(&request.deliverer_pubkey, "deliverer")?;
         let buyer = fixed32(&request.buyer_pubkey, "buyer")?;
         let arbiter = fixed32(&request.arbiter_pubkey, "arbiter")?;
-        let salt = fixed8(&request.salt, "shipping escrow salt")?;
+        let salt = fixed::<8>(&request.salt, "shipping escrow salt")?;
         self.inner
             .shipping_escrow()
             .build(ShippingEscrowScriptRequest {
@@ -457,28 +458,6 @@ fn genesis_outpoint(prev_txid_hex: &str, prev_index: u32) -> Result<GenesisOutpo
         transaction_id: fixed32(prev_txid_hex, "previous transaction id")?,
         index: prev_index,
     })
-}
-
-fn fixed32(value: &str, name: &str) -> Result<[u8; 32], JsValue> {
-    fixed(value, name)
-}
-
-fn fixed16(value: &str, name: &str) -> Result<[u8; 16], JsValue> {
-    fixed(value, name)
-}
-
-fn fixed8(value: &str, name: &str) -> Result<[u8; 8], JsValue> {
-    fixed(value, name)
-}
-
-fn fixed<const N: usize>(value: &str, name: &str) -> Result<[u8; N], JsValue> {
-    bytes_hex(value, name)?
-        .try_into()
-        .map_err(|_| JsValue::from_str(&format!("{name} must be {N} bytes")))
-}
-
-fn bytes_hex(value: &str, name: &str) -> Result<Vec<u8>, JsValue> {
-    hex::decode(value).map_err(|error| JsValue::from_str(&format!("invalid {name}: {error}")))
 }
 
 fn hex_vec_json(value: &str, name: &str) -> Result<Vec<Vec<u8>>, JsValue> {

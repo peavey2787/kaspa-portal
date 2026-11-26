@@ -289,3 +289,31 @@ fn zero_aux_provisional_nonces_are_refused_whichever_way_r_was_negated() {
     }
     assert_eq!(odd_and_even, [true, true]);
 }
+
+#[test]
+fn session_entropy_binds_the_device_sample_to_the_full_host_commitment() {
+    let device = [0x11u8; 32];
+    let commitment = [0x22u8; 32];
+    assert_eq!(
+        hex::encode(session_signing_entropy(&device, &commitment)),
+        "f157c96f1e62d10fe091180a8ab1422eb1b65ca2cfc4be994b6fb1eb2d7063f1"
+    );
+
+    let private_key = scalar_bytes(7);
+    let message = [0xA5u8; 32];
+    let nonce_under = |commitment: &[u8; 32]| {
+        let entropy = session_signing_entropy(&device, commitment);
+        let provisional =
+            crate::crypto::schnorr::schnorr_sign_with_aux_rand(&private_key, &message, &entropy)
+                .unwrap();
+        provisional_nonce_point(&provisional)
+    };
+    let mut other = commitment;
+    other[31] ^= 1;
+    assert_eq!(nonce_under(&commitment), nonce_under(&commitment));
+    assert_ne!(
+        nonce_under(&commitment),
+        nonce_under(&other),
+        "a replayed device sample must not repeat the nonce under a new commitment"
+    );
+}

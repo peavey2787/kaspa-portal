@@ -40,6 +40,7 @@ fn decode_entry(data: &[u8], index_in_response: usize) -> Result<UtxoEntry, Netw
     let (tx_id, index) = decode_outpoint(&mut reader, index_in_response)?;
     let (amount, script_public_key, block_daa_score, covenant_id) =
         decode_utxo(&mut reader, index_in_response)?;
+    require_consumed(&reader, "UTXO entry")?;
     Ok(UtxoEntry {
         tx_id,
         index,
@@ -52,11 +53,22 @@ fn decode_entry(data: &[u8], index_in_response: usize) -> Result<UtxoEntry, Netw
 
 fn skip_entry_metadata(reader: &mut WireReader<'_>) -> Result<(), NetworkError> {
     reader.read_u8()?;
-    let metadata_tag = reader.read_u8()?;
-    if metadata_tag == 1 {
+    if read_option_tag(reader, "entry metadata")? {
         skip_present_entry_metadata(reader)?;
     }
     Ok(())
+}
+
+/// An optional field's presence byte: 0 for absent, 1 for present. Any other
+/// value means the reply is not the format this decoder reads.
+fn read_option_tag(reader: &mut WireReader<'_>, field: &str) -> Result<bool, NetworkError> {
+    match reader.read_u8()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        tag => Err(NetworkError::InvalidEncoding(format!(
+            "{field} has presence tag {tag}"
+        ))),
+    }
 }
 
 fn skip_present_entry_metadata(reader: &mut WireReader<'_>) -> Result<(), NetworkError> {
@@ -101,6 +113,7 @@ fn decode_utxo(
     let block_daa_score = utxo_reader.read_u64()?;
     utxo_reader.read_bool()?;
     let covenant_id = decode_covenant_id(&mut utxo_reader, version)?;
+    require_consumed(&utxo_reader, "UTXO")?;
     Ok((amount, script_public_key, block_daa_score, covenant_id))
 }
 
@@ -108,7 +121,7 @@ fn decode_covenant_id(
     reader: &mut WireReader<'_>,
     version: u8,
 ) -> Result<Option<String>, NetworkError> {
-    if version <= 1 || reader.read_u8()? != 1 {
+    if version <= 1 || !read_option_tag(reader, "covenant id")? {
         return Ok(None);
     }
     Ok(Some(hex::encode(reader.read_exact(32)?)))

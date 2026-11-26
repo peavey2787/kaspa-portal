@@ -48,12 +48,35 @@ fn locktime_parser_rejects_oversized_script_integers() {
 }
 
 #[test]
-fn locktime_parser_supports_pushdata4_lengths() {
-    let mut script = vec![0x4e];
-    script.extend_from_slice(&1u32.to_le_bytes());
-    script.push(7);
-    script.push(0xb0);
-    assert_eq!(extract_cltv_locktime(&script).expect("parse"), Some(7));
+fn locktime_parser_rejects_what_consensus_would_refuse_as_an_operand() {
+    let refused = "Script integer is negative or not minimally encoded";
+    let mut pushdata4 = vec![0x4e];
+    pushdata4.extend_from_slice(&1u32.to_le_bytes());
+    pushdata4.extend_from_slice(&[7, 0xb0]);
+    for script in [
+        pushdata4,
+        // 7 pushed as data instead of OP_7.
+        vec![0x01, 7, 0xb0],
+        // -1 as OP_1NEGATE and as a pushed byte.
+        vec![0x4f, 0xb0],
+        vec![0x01, 0x81, 0xb1],
+        // A negative eight-byte number, which unsigned parsing read as huge.
+        vec![0x08, 1, 2, 3, 4, 5, 6, 7, 0x88, 0xb0],
+        // 300 with a redundant zero byte, and negative zero.
+        vec![0x03, 0x2c, 0x01, 0x00, 0xb0],
+        vec![0x01, 0x80, 0xb0],
+    ] {
+        crate::test_support::assert_err_text(
+            &extract_cltv_locktime(&script)
+                .and_then(|cltv| extract_csv_sequence(&script).map(|csv| cltv.or(csv))),
+            refused,
+        );
+    }
+    // 128 needs its zero sign byte, so that encoding is minimal.
+    assert_eq!(
+        extract_cltv_locktime(&[0x02, 0x80, 0x00, 0xb0]).expect("parse"),
+        Some(128)
+    );
 }
 
 #[test]
@@ -135,9 +158,12 @@ fn locktime_extractors_handle_real_covenant_scripts() {
 }
 
 #[test]
-fn locktime_parser_covers_pushdata1_and_pushdata2_items() {
+fn locktime_parser_refuses_pushdata1_and_pushdata2_numbers() {
+    // A number of at most eight bytes is never minimal behind OP_PUSHDATA1/2,
+    // so consensus refuses it as a lock operand.
+    const NOT_MINIMAL: &str = "Script integer is negative or not minimally encoded";
     let mut pushdata1 = vec![0x4c, 1, 7, 0xb0];
-    assert_eq!(extract_cltv_locktime(&pushdata1).unwrap(), Some(7));
+    assert_eq!(extract_cltv_locktime(&pushdata1).unwrap_err(), NOT_MINIMAL);
     pushdata1[1] = 3;
     assert_eq!(
         extract_cltv_locktime(&pushdata1).unwrap_err(),
@@ -145,7 +171,7 @@ fn locktime_parser_covers_pushdata1_and_pushdata2_items() {
     );
 
     let mut pushdata2 = vec![0x4d, 1, 0, 9, 0xb1];
-    assert_eq!(extract_csv_sequence(&pushdata2).unwrap(), Some(9));
+    assert_eq!(extract_csv_sequence(&pushdata2).unwrap_err(), NOT_MINIMAL);
     pushdata2[1] = 3;
     assert_eq!(
         extract_csv_sequence(&pushdata2).unwrap_err(),
@@ -191,16 +217,20 @@ fn next_script_item_covers_integer_pushdata_and_opcode_classes() {
         (3, ScriptItem::Integer(0x0807)),
     );
     assert_eq!(
-        next_script_item(&[0x4c, 1, 9], 0).unwrap(),
-        (3, ScriptItem::Integer(9)),
+        next_script_item(&[0x01, 17], 0).unwrap(),
+        (2, ScriptItem::Integer(17)),
     );
     assert_eq!(
-        next_script_item(&[0x4d, 1, 0, 10], 0).unwrap(),
-        (4, ScriptItem::Integer(10)),
+        next_script_item(&[0x4c, 1, 17], 0).unwrap(),
+        (3, ScriptItem::NonCanonicalInteger),
     );
     assert_eq!(
-        next_script_item(&[0x4e, 1, 0, 0, 0, 11], 0).unwrap(),
-        (6, ScriptItem::Integer(11)),
+        next_script_item(&[0x4d, 1, 0, 17], 0).unwrap(),
+        (4, ScriptItem::NonCanonicalInteger),
+    );
+    assert_eq!(
+        next_script_item(&[0x4e, 1, 0, 0, 0, 17], 0).unwrap(),
+        (6, ScriptItem::NonCanonicalInteger),
     );
     assert_eq!(
         next_script_item(&[0xac], 0).unwrap(),
@@ -259,7 +289,7 @@ fn script_integer_encoding_and_eight_byte_boundary_are_exact() {
 
     assert_eq!(
         next_script_item(&[0x4c, 0], 0).unwrap(),
-        (2, ScriptItem::Integer(0)),
+        (2, ScriptItem::NonCanonicalInteger),
     );
 }
 

@@ -15,6 +15,7 @@ fn data(length: usize) -> Vec<u8> {
         .collect()
 }
 
+const EMPTY_PROGRESS: &str = r#"{"total":0,"count":0,"bits":[]}"#;
 #[test]
 fn payloads_fit_one_code_up_to_its_capacity_then_split_evenly() {
     assert_eq!(
@@ -47,7 +48,7 @@ fn frames_reassemble_in_any_order_and_report_progress() {
     let original = data(500);
     let payloads = frame_payloads(&original).unwrap();
     assert_eq!(payloads.len(), 6);
-    assert_eq!(decoder_progress(), "0/0");
+    assert_eq!(decoder_progress(), EMPTY_PROGRESS);
     let (last, rest) = payloads.split_last().unwrap();
     for payload in rest.iter().rev() {
         assert_eq!(decode_frame(&hex::encode(payload)), Ok(None));
@@ -63,7 +64,7 @@ fn frames_reassemble_in_any_order_and_report_progress() {
         Ok(Some(hex::encode(&original)))
     );
     // Completion resets the decoder for the next transfer.
-    assert_eq!(decoder_progress(), "0/0");
+    assert_eq!(decoder_progress(), EMPTY_PROGRESS);
 }
 
 fn frame(session_data: &[u8], index: u8, total: u8, fragment: &[u8]) -> String {
@@ -90,7 +91,7 @@ fn conflicting_mixed_and_forged_frames_are_rejected() {
     assert!(decode_frame(&frame(&original, 0, 2, &original[1..92]))
         .unwrap_err()
         .contains("Conflicting duplicate"));
-    assert_eq!(decoder_progress(), "0/0");
+    assert_eq!(decoder_progress(), EMPTY_PROGRESS);
 
     assert_eq!(
         decode_frame(&frame(&original, 0, 2, &original[..91])),
@@ -99,7 +100,7 @@ fn conflicting_mixed_and_forged_frames_are_rejected() {
     assert!(decode_frame(&frame(&other, 1, 2, &other[91..]))
         .unwrap_err()
         .contains("Mixed multi-frame"));
-    assert_eq!(decoder_progress(), "0/0");
+    assert_eq!(decoder_progress(), EMPTY_PROGRESS);
 
     // Fragments that do not hash to the announced session are refused.
     assert_eq!(
@@ -109,7 +110,7 @@ fn conflicting_mixed_and_forged_frames_are_rejected() {
     assert!(decode_frame(&frame(&other, 1, 2, &original[91..]))
         .unwrap_err()
         .contains("digest mismatch"));
-    assert_eq!(decoder_progress(), "0/0");
+    assert_eq!(decoder_progress(), EMPTY_PROGRESS);
 
     assert!(decode_frame("zz").unwrap_err().contains("Invalid hex"));
     assert!(decode_frame("00")
@@ -126,7 +127,7 @@ fn reset_decoder_abandons_a_transfer_in_progress() {
     );
     assert_eq!(decoder_progress(), r#"{"total":2,"count":1,"bits":[1,0]}"#);
     reset_decoder();
-    assert_eq!(decoder_progress(), "0/0");
+    assert_eq!(decoder_progress(), EMPTY_PROGRESS);
     assert_eq!(
         decode_frame(&frame(&original, 1, 2, &original[91..])),
         Ok(None)

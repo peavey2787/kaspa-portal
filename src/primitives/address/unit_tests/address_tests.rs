@@ -11,9 +11,8 @@ fn address_vectors_pass() {
 
 #[test]
 fn address_validation_accepts_canonical_output_and_rejects_malformed_text() {
-    let mut encoded = [0u8; MAX_ADDR_LEN];
-    let length = encode_p2pk(&[0x42; 32], &mut encoded);
-    let valid = &encoded[..length];
+    let encoded = encode_p2pk_address(&[0x42; 32], "kaspa");
+    let valid = encoded.as_bytes();
     assert!(validate_kaspa_address(valid));
 
     assert!(!validate_kaspa_address(b""));
@@ -85,9 +84,9 @@ fn network_metadata_maps_names_wire_labels_hrps_and_unknowns() {
         assert_eq!(KaspaNetwork::from_wire(wire), Some(network));
         assert_eq!(network.label(), label);
         assert_eq!(network.hrp(), Some(hrp));
-        let mut rendered = [0u8; MAX_ADDR_LEN];
+        let mut buffer = [0u8; MAX_ADDR_LEN];
         let rendered =
-            encode_address_str_for_network(&[0x24; 32], AddressType::P2pk, network, &mut rendered);
+            encode_address_str_for_network(&[0x24; 32], AddressType::P2pk, network, &mut buffer);
         assert!(rendered.starts_with(hrp));
         assert_eq!(rendered.as_bytes()[hrp.len()], b':');
     }
@@ -132,22 +131,6 @@ fn network_metadata_maps_names_wire_labels_hrps_and_unknowns() {
 }
 
 #[test]
-fn mainnet_string_helper_matches_network_bound_encoder() {
-    let key = [0x35u8; 32];
-    let mut default_buf = [0u8; MAX_ADDR_LEN];
-    let mut bound_buf = [0u8; MAX_ADDR_LEN];
-    let default = encode_address_str(&key, AddressType::P2pk, &mut default_buf);
-    let bound = encode_address_str_for_network(
-        &key,
-        AddressType::P2pk,
-        KaspaNetwork::Mainnet,
-        &mut bound_buf,
-    );
-    assert_eq!(default, bound);
-    assert!(default.starts_with("kaspa:"));
-}
-
-#[test]
 fn script_builder_rejects_unknown_address_versions() {
     let encoded = encode_address_text(&[0x55; 32], 0x7f, "kaspa");
     assert!(address_to_script_pubkey(&encoded)
@@ -183,10 +166,6 @@ fn only_defined_versions_with_their_exact_lengths_are_addresses() {
         let address = encode_address_bytes(&[0x42; 32], version, "kaspa");
         assert!(!validate_kaspa_address(address.as_bytes()), "{version:#x}");
     }
-    let ecdsa = encode_address_bytes(&[0x42; 33], 0x01, "kaspa");
-    assert!(address_to_script_pubkey(&ecdsa)
-        .unwrap_err()
-        .contains("Unsupported script version"));
 }
 
 #[test]
@@ -347,4 +326,44 @@ fn network_checked_script_conversion_rejects_other_prefixes() {
             "Address is on the 'kaspa' network, but this transaction is on 'kaspatest'".to_string()
         )
     );
+}
+
+#[test]
+fn ecdsa_addresses_pay_a_compressed_key_and_round_trip_through_their_script() {
+    use crate::primitives::opcode::{OP_CHECKSIG_ECDSA, OP_DATA_33};
+    let key = k256::PublicKey::from_sec1_bytes(&[
+        0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87,
+        0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16,
+        0xf8, 0x17, 0x98,
+    ])
+    .expect("generator point");
+    let compressed: [u8; 33] = k256::elliptic_curve::sec1::ToSec1Point::to_sec1_point(&key, true)
+        .as_bytes()
+        .try_into()
+        .unwrap();
+    let address = encode_address_bytes(&compressed, AddressType::P2pkEcdsa as u8, "kaspatest");
+    let script = address_to_script_pubkey(&address).expect("ECDSA address is payable");
+    assert_eq!(script.len(), 35);
+    assert_eq!((script[0], script[34]), (OP_DATA_33, OP_CHECKSIG_ECDSA));
+    assert_eq!(&script[1..34], &compressed);
+    assert_eq!(script_address(&script, "kaspatest"), Some(address));
+
+    // Thirty-three bytes that are not a point would lock the funds forever.
+    let mut not_a_point = compressed;
+    not_a_point[0] = 0x04;
+    let unpayable = encode_address_bytes(&not_a_point, AddressType::P2pkEcdsa as u8, "kaspa");
+    assert_eq!(
+        address_to_script_pubkey(&unpayable).unwrap_err(),
+        "ECDSA address does not name a valid public key"
+    );
+}
+
+#[test]
+fn address_text_longer_than_any_address_is_refused_before_decoding() {
+    let long = format!("kaspa:{}", "q".repeat(MAX_ADDR_LEN));
+    assert_eq!(
+        address_to_script_pubkey(&long).unwrap_err(),
+        "Address too long"
+    );
+    assert!(!validate_kaspa_address(long.as_bytes()));
 }

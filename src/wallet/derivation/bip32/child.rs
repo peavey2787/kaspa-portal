@@ -21,7 +21,8 @@ use k256::{
     AffinePoint, ProjectivePoint, Scalar, Sec1Point, Secp256k1,
 };
 
-use crate::wallet::derivation::hmac::{hmac_sha512, zeroize_buf};
+use crate::primitives::bytes::zeroize_bytes;
+use crate::wallet::derivation::hmac::hmac_sha512;
 
 use super::{
     constants::{BITCOIN_SEED, HARDENED_BIT},
@@ -52,8 +53,8 @@ pub fn master_key_from_seed(seed: &[u8; 64]) -> Result<ExtendedPrivKey, Bip32Err
 
     // Validate that the key is a valid scalar (0 < key < n)
     if !is_valid_secret_scalar(&key) {
-        zeroize_buf(&mut key);
-        zeroize_buf(&mut chain_code);
+        zeroize_bytes(&mut key);
+        zeroize_bytes(&mut chain_code);
         return Err(Bip32Error::InvalidKey);
     }
 
@@ -114,9 +115,9 @@ pub fn derive_child(parent: &ExtendedPrivKey, index: u32) -> Result<ExtendedPriv
 
     // Validar IL
     if !is_less_than_order(&il) {
-        zeroize_buf(&mut il);
-        zeroize_buf(&mut child_chain_code);
-        zeroize_buf(&mut data);
+        zeroize_bytes(&mut il);
+        zeroize_bytes(&mut child_chain_code);
+        zeroize_bytes(&mut data);
         return Err(Bip32Error::InvalidKey);
     }
 
@@ -124,13 +125,13 @@ pub fn derive_child(parent: &ExtendedPrivKey, index: u32) -> Result<ExtendedPriv
     let mut child_key = scalar_add_mod_n(&il, &parent.key);
 
     // Zeroize IL — no longer needed
-    zeroize_buf(&mut il);
-    zeroize_buf(&mut data);
+    zeroize_bytes(&mut il);
+    zeroize_bytes(&mut data);
 
     // child_key cannot be zero
     if is_zero(&child_key) {
-        zeroize_buf(&mut child_key);
-        zeroize_buf(&mut child_chain_code);
+        zeroize_bytes(&mut child_key);
+        zeroize_bytes(&mut child_chain_code);
         return Err(Bip32Error::InvalidKey);
     }
 
@@ -197,7 +198,7 @@ fn child_public_scalar(
     data[..33].copy_from_slice(&parent.pubkey);
     data[33..37].copy_from_slice(&index.to_be_bytes());
     let digest = hmac_sha512(&parent.chain_code, &data);
-    zeroize_buf(&mut data);
+    zeroize_bytes(&mut data);
     scalar_and_chain_code(&digest)
 }
 
@@ -207,16 +208,16 @@ fn scalar_and_chain_code(digest: &[u8; 64]) -> Result<(Scalar, [u8; 32]), Bip32E
     il.copy_from_slice(&digest[..32]);
     chain_code.copy_from_slice(&digest[32..]);
     if !is_less_than_order(&il) {
-        zeroize_buf(&mut il);
-        zeroize_buf(&mut chain_code);
+        zeroize_bytes(&mut il);
+        zeroize_bytes(&mut chain_code);
         return Err(Bip32Error::InvalidKey);
     }
     let primitive = ScalarValue::<Secp256k1>::from_slice(&il).map_err(|_| Bip32Error::InvalidKey);
-    zeroize_buf(&mut il);
+    zeroize_bytes(&mut il);
     match primitive {
         Ok(value) => Ok((Scalar::from(&value), chain_code)),
         Err(error) => {
-            zeroize_buf(&mut chain_code);
+            zeroize_bytes(&mut chain_code);
             Err(error)
         }
     }
@@ -229,7 +230,7 @@ fn decode_parent_point(
     let encoded = match Sec1Point::from_bytes(parent.pubkey) {
         Ok(encoded) => encoded,
         Err(_) => {
-            zeroize_buf(child_chain_code);
+            zeroize_bytes(child_chain_code);
             return Err(Bip32Error::CurveError);
         }
     };
@@ -237,7 +238,7 @@ fn decode_parent_point(
     match affine {
         Some(point) => Ok(ProjectivePoint::from(point)),
         None => {
-            zeroize_buf(child_chain_code);
+            zeroize_bytes(child_chain_code);
             Err(Bip32Error::CurveError)
         }
     }
@@ -248,7 +249,7 @@ pub(super) fn validate_child_point(
     child_chain_code: &mut [u8; 32],
 ) -> Result<(), Bip32Error> {
     if bool::from(child_point.is_identity()) {
-        zeroize_buf(child_chain_code);
+        zeroize_bytes(child_chain_code);
         Err(Bip32Error::InvalidKey)
     } else {
         Ok(())
@@ -262,7 +263,7 @@ fn encode_child_point(
     let encoded = child_point.to_affine().to_sec1_point(true);
     let bytes = encoded.as_bytes();
     if bytes.len() != 33 {
-        zeroize_buf(child_chain_code);
+        zeroize_bytes(child_chain_code);
         return Err(Bip32Error::CurveError);
     }
     let mut pubkey = [0u8; 33];

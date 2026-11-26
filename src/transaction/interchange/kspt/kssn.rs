@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::transaction::model::SigHashType;
+use crate::transaction::model::{SigHashType, MAX_INPUTS};
 
 use super::{
     error::PsktError,
@@ -15,6 +15,9 @@ pub struct InputSignature {
     pub signature: [u8; 64],
 }
 
+/// One serialized signature: input index (4), sighash type (1), signature (64).
+const RECORD_SIZE: usize = 4 + 1 + 64;
+
 #[derive(Debug, Default)]
 pub struct SignedResponse {
     pub signatures: Vec<InputSignature>,
@@ -27,7 +30,30 @@ fn read_response_count(reader: &mut Reader<'_>) -> Result<usize, PsktError> {
     if reader.u8()? != KSSN_VERSION_CURRENT {
         return Err(PsktError::UnsupportedVersion);
     }
-    usize::try_from(reader.u32()?).map_err(|_| PsktError::TooManySignatures)
+    let count = usize::try_from(reader.u32()?).map_err(|_| PsktError::TooManySignatures)?;
+    if count > MAX_INPUTS {
+        return Err(PsktError::TooManySignatures);
+    }
+    // The declared count is untrusted: it is honoured only when the envelope
+    // actually holds that many records, before anything is allocated for it.
+    if count > reader.remaining() / RECORD_SIZE {
+        return Err(PsktError::BufferTooShort);
+    }
+    Ok(count)
+}
+
+/// Each input is signed at most once; sorting keeps the check O(n log n).
+fn reject_duplicate_inputs(signatures: &[InputSignature]) -> Result<(), PsktError> {
+    let mut indexes = Vec::new();
+    indexes
+        .try_reserve_exact(signatures.len())
+        .map_err(|_| PsktError::TooManySignatures)?;
+    indexes.extend(signatures.iter().map(|signature| signature.input_index));
+    indexes.sort_unstable();
+    if indexes.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(PsktError::InvalidSignatureState);
+    }
+    Ok(())
 }
 
 fn read_input_signature(reader: &mut Reader<'_>) -> Result<InputSignature, PsktError> {
@@ -98,12 +124,12 @@ impl SignedResponse {
             .try_reserve(count)
             .map_err(|_| PsktError::TooManySignatures)?;
         for _ in 0..count {
-            let input = read_input_signature(&mut reader)?;
-            response.add_signature(input.input_index, input.sighash_type, &input.signature)?;
+            response.signatures.push(read_input_signature(&mut reader)?);
         }
         if reader.remaining() != 0 {
             return Err(PsktError::TrailingData);
         }
+        reject_duplicate_inputs(&response.signatures)?;
         Ok(response)
     }
 }

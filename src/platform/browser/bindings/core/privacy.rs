@@ -2,6 +2,7 @@ use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
 use super::js_error;
+use crate::platform::browser::bindings::hex_args::secret32;
 use crate::{privacy::stealth, privacy::PrivacyApi};
 
 #[wasm_bindgen(js_name = KaspaPrivacy)]
@@ -66,7 +67,7 @@ impl WasmPrivacy {
             .stealth()
             .decode_metadata(metadata_hex)
             .map_err(js_error)?;
-        let entropy = fixed32(entropy_hex, "entropy")?;
+        let entropy = secret32(entropy_hex, "entropy")?;
         let payment = self
             .inner
             .stealth()
@@ -113,12 +114,4 @@ fn metadata_json(metadata: &stealth::StealthMeta) -> String {
         "spendPubkey": hex::encode(stealth::x_only_pub(&metadata.spend_pubkey)),
     })
     .to_string()
-}
-
-fn fixed32(value: &str, name: &str) -> Result<[u8; 32], JsValue> {
-    let bytes = hex::decode(value)
-        .map_err(|error| JsValue::from_str(&format!("invalid {name}: {error}")))?;
-    bytes
-        .try_into()
-        .map_err(|_| JsValue::from_str(&format!("{name} must be 32 bytes")))
 }

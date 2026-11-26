@@ -124,34 +124,16 @@ pub fn encode_address_for_network(
     text.len()
 }
 
-pub fn encode_address(
-    pubkey: &[u8],
-    addr_type: AddressType,
-    out: &mut [u8; MAX_ADDR_LEN],
-) -> usize {
-    encode_address_for_network(pubkey, addr_type, KaspaNetwork::Mainnet, out)
-}
-
-pub fn encode_p2pk(pubkey: &[u8; 32], out: &mut [u8; MAX_ADDR_LEN]) -> usize {
-    encode_address(pubkey, AddressType::P2pk, out)
-}
-
+/// [`encode_address_for_network`] as text borrowed from `out`; empty when the
+/// network has no prefix or the payload does not fit the address type.
 pub fn encode_address_str_for_network<'a>(
-    pubkey: &[u8; 32],
+    pubkey: &[u8],
     addr_type: AddressType,
     network: KaspaNetwork,
     out: &'a mut [u8; MAX_ADDR_LEN],
 ) -> &'a str {
     let len = encode_address_for_network(pubkey, addr_type, network, out);
-    core::str::from_utf8(&out[..len]).unwrap_or("address:error")
-}
-
-pub fn encode_address_str<'a>(
-    pubkey: &[u8; 32],
-    addr_type: AddressType,
-    out: &'a mut [u8; MAX_ADDR_LEN],
-) -> &'a str {
-    encode_address_str_for_network(pubkey, addr_type, KaspaNetwork::Mainnet, out)
+    core::str::from_utf8(&out[..len]).unwrap_or_default()
 }
 
 pub fn decode_address(addr: &str) -> Result<(u8, [u8; 32]), String> {
@@ -200,16 +182,28 @@ pub fn address_to_script_pubkey_on(addr: &str, expected: &str) -> Result<Vec<u8>
 pub fn address_to_script_pubkey(addr: &str) -> Result<Vec<u8>, String> {
     let decoded = decode_address_bytes(addr)?;
     // The decoder has already bound the payload length to the version.
-    let payload: [u8; 32] = decoded
-        .payload
-        .as_slice()
-        .try_into()
-        .map_err(|_| format!("Unsupported script version: {:#x}", decoded.version))?;
+    let unsupported = || format!("Unsupported script version: {:#x}", decoded.version);
+    let payload = decoded.payload.as_slice();
     match decoded.version {
-        0x00 => Ok(p2pk_script(&payload).to_vec()),
-        0x08 => Ok(p2sh_script(&payload).to_vec()),
-        version => Err(format!("Unsupported script version: {version:#x}")),
+        0x00 => <&[u8; 32]>::try_from(payload)
+            .map(|key| p2pk_script(key).to_vec())
+            .map_err(|_| unsupported()),
+        0x08 => <&[u8; 32]>::try_from(payload)
+            .map(|hash| p2sh_script(hash).to_vec())
+            .map_err(|_| unsupported()),
+        0x01 => <[u8; 33]>::try_from(payload)
+            .ok()
+            .filter(is_compressed_public_key)
+            .map(|key| p2pk_ecdsa_script(&key).to_vec())
+            .ok_or_else(|| "ECDSA address does not name a valid public key".to_string()),
+        _ => Err(unsupported()),
     }
+}
+
+/// Whether `key` is a compressed secp256k1 point; paying any other 33 bytes
+/// would lock the funds forever.
+fn is_compressed_public_key(key: &[u8; 33]) -> bool {
+    matches!(key[0], 0x02 | 0x03) && k256::PublicKey::from_sec1_bytes(key).is_ok()
 }
 
 /// The standard pay-to-public-key lock: `OP_DATA_32 <x-only key> OP_CHECKSIG`.
@@ -235,6 +229,27 @@ pub fn p2sh_script(script_hash: &[u8; 32]) -> [u8; 35] {
     script
 }
 
+/// The ECDSA pay-to-public-key lock: `OP_DATA_33 <compressed key> OP_CHECKSIG_ECDSA`.
+#[must_use]
+pub fn p2pk_ecdsa_script(key: &[u8; 33]) -> [u8; 35] {
+    use crate::primitives::opcode::{OP_CHECKSIG_ECDSA, OP_DATA_33};
+    let mut script = [0u8; 35];
+    script[0] = OP_DATA_33;
+    script[1..34].copy_from_slice(key);
+    script[34] = OP_CHECKSIG_ECDSA;
+    script
+}
+
+/// The compressed key locked by `OP_DATA_33 <key> OP_CHECKSIG_ECDSA`.
+#[must_use]
+pub fn p2pk_ecdsa_key(script: &[u8]) -> Option<[u8; 33]> {
+    use crate::primitives::opcode::{OP_CHECKSIG_ECDSA, OP_DATA_33};
+    match script {
+        [OP_DATA_33, key @ .., OP_CHECKSIG_ECDSA] => key.try_into().ok(),
+        _ => None,
+    }
+}
+
 /// The x-only key locked by a pay-to-pubkey script `<32-byte key> OP_CHECKSIG`.
 #[must_use]
 pub fn p2pk_xonly(script: &[u8]) -> Option<[u8; 32]> {
@@ -255,11 +270,19 @@ pub fn p2sh_hash(script: &[u8]) -> Option<[u8; 32]> {
     }
 }
 
-/// The address a standard P2PK or P2SH locking script pays, under `prefix`.
+/// The address a standard Schnorr P2PK, ECDSA P2PK or P2SH locking script
+/// pays, under `prefix`.
 #[must_use]
 pub fn script_address(script: &[u8], prefix: &str) -> Option<String> {
     if let Some(key) = p2pk_xonly(script) {
         return Some(encode_p2pk_address(&key, prefix));
+    }
+    if let Some(key) = p2pk_ecdsa_key(script) {
+        return Some(encode_address_bytes(
+            &key,
+            AddressType::P2pkEcdsa as u8,
+            prefix,
+        ));
     }
     p2sh_hash(script).map(|hash| encode_p2sh_address(&hash, prefix))
 }
@@ -330,6 +353,10 @@ fn encode_address_bytes(payload: &[u8], version: u8, prefix: &str) -> String {
 }
 
 fn split_address(addr: &str) -> Result<(&str, &str), String> {
+    // Checked first, so no work or allocation scales with untrusted input.
+    if addr.len() > MAX_ADDR_LEN {
+        return Err("Address too long".into());
+    }
     let Some((prefix, data)) = addr.split_once(':') else {
         return Err("Unknown address prefix".into());
     };

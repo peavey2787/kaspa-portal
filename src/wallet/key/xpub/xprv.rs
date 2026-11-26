@@ -7,8 +7,8 @@
 //
 // Kaspa account extended-private-key derivation, serialization, and import.
 
+use crate::primitives::bytes::zeroize_bytes;
 use crate::wallet::derivation::bip32::{derive_path, Bip32Error, ExtendedPrivKey};
-use crate::wallet::derivation::hmac::zeroize_buf;
 
 use super::{
     base58::{base58check_decode, base58check_encode},
@@ -41,7 +41,7 @@ fn serialize_account_xprv(
     payload[46..78].copy_from_slice(account_key.private_key_bytes());
 
     let length = base58check_encode(&payload, out);
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     // `XPRV_MAX_LEN` holds any 82-byte payload, so this cannot fail.
     length.map_err(|_| Bip32Error::InvalidKey)
 }
@@ -107,7 +107,7 @@ pub fn import_xprv_with_metadata(xprv_text: &[u8]) -> Result<ImportedAccountXprv
         })
     })();
 
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     result
 }
 

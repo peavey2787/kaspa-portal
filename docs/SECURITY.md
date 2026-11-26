@@ -2,7 +2,17 @@
 
 ## Supported release
 
-`kaspa-portal` 1.0.x is the supported API/security line.
+Security fixes land on `main` and ship in the next release of the newest
+minor line, currently 1.4.x. Older lines receive no fixes.
+
+## Reporting a vulnerability
+
+Report a suspected vulnerability privately through GitHub's
+[private vulnerability reporting](https://github.com/peavey2787/kaspa-portal/security/advisories/new)
+for this repository. Do not open a public issue for it. Include the affected
+version or commit, the inputs or steps that trigger it, and the impact you
+expect. Reports are acknowledged and triaged in that advisory, and the fix is
+published with the advisory once it ships.
 
 ## Security model
 
@@ -17,6 +27,12 @@ Kaspa wallet/spending keys and RFC 9381 VRF keys are different cryptographic dom
 Public randomness from Kaspa block hashes or CURBy is **not secret entropy**. Do not use the beacon output as the sole source for wallet seeds, encryption keys, authentication secrets, password salts that require unpredictability from observers, or similar secret-generation tasks.
 
 Applications remain responsible for protecting mnemonic/private-key material at rest. The lightweight indexer and its IndexedDB backend are designed for public/index data and must not be used as a secret-key vault.
+
+## Signers
+
+Kaspa's sighash commits only to the amount of the input being signed. A host that splits one transaction across two signing sessions can understate a different input in each, and the combined signatures then pay a fee the user never saw. A signer that may sign the same outpoints in more than one session should journal `transaction::policy::input_claims::InputClaimLedger` and sign only after `admit` accepts the transaction. The ledger remembers the newest 128 outpoint claims under keyed tags; an older claim can be made afresh.
+
+Anti-klepto signers take every provisional nonce's entropy from `crypto::session_signing_entropy(device_entropy, host_commitment)`. A repeated device RNG output then still yields different nonces under different host commitments, and the host's revealed secret still decides the final nonce.
 
 ## Randomness
 
@@ -40,7 +56,7 @@ IndexedDB state is schema-versioned and validated before restoration. It contain
 
 ## Network and node trust
 
-A node can lie, omit data, delay data or disconnect. Retry/reconnect logic improves availability; it does not make an untrusted node authoritative. Applications requiring stronger guarantees should use independent nodes and validate the evidence required by their threat model.
+A node can lie, omit data, delay data or disconnect. Standard sends refuse a node feerate above 100 times the default rather than spending the wallet as fee. Retry/reconnect logic improves availability; it does not make an untrusted node authoritative. Applications requiring stronger guarantees should use independent nodes and validate the evidence required by their threat model.
 
 ## Required production gates
 
@@ -59,7 +75,3 @@ run-all-windows.cmd
 ```
 
 A production release should not be declared green unless the Rust test suite, Clippy, fuzz harness build and WASM target check actually execute successfully in an environment with the pinned Rust toolchain.
-
-## Reporting vulnerabilities
-
-Report suspected vulnerabilities privately to the project maintainers. Include the affected version, reproduction steps, security impact and any relevant test vector or minimal reproduction. Avoid public disclosure until a fix or coordinated disclosure date is available.

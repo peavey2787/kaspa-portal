@@ -7,6 +7,7 @@ use crate::{
 };
 
 use super::{decimal, decode, encode, js_error};
+use crate::platform::browser::bindings::hex_args::{bytes_hex, fixed32, secret32};
 
 mod pskb;
 mod requests;
@@ -275,7 +276,7 @@ impl WasmTransaction {
         private_key_hex: &str,
         sighash_byte: u8,
     ) -> Result<String, JsValue> {
-        let private_key = fixed32(private_key_hex, "private key")?;
+        let private_key = secret32(private_key_hex, "private key")?;
         let sighash = sighash(sighash_byte)?;
         serialize_response(
             &self
@@ -293,8 +294,8 @@ impl WasmTransaction {
         sighash_byte: u8,
         signing_entropy_hex: &str,
     ) -> Result<String, JsValue> {
-        let private_key = fixed32(private_key_hex, "private key")?;
-        let entropy = fixed32(signing_entropy_hex, "signing entropy")?;
+        let private_key = secret32(private_key_hex, "private key")?;
+        let entropy = secret32(signing_entropy_hex, "signing entropy")?;
         let sighash = sighash(sighash_byte)?;
         serialize_response(
             &self
@@ -347,17 +348,6 @@ impl WasmTransaction {
 
 fn sighash(value: u8) -> Result<SigHashType, JsValue> {
     SigHashType::from_byte(value).ok_or_else(|| JsValue::from_str("invalid sighash type"))
-}
-
-pub(super) fn fixed32(value: &str, name: &str) -> Result<[u8; 32], JsValue> {
-    let bytes = bytes_hex(value, name)?;
-    bytes
-        .try_into()
-        .map_err(|_| JsValue::from_str(&format!("{name} must be 32 bytes")))
-}
-
-pub(super) fn bytes_hex(value: &str, name: &str) -> Result<Vec<u8>, JsValue> {
-    hex::decode(value).map_err(|error| JsValue::from_str(&format!("invalid {name}: {error}")))
 }
 
 fn serialize_response(response: &SignedResponse) -> Result<String, JsValue> {

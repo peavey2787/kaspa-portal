@@ -2,6 +2,63 @@
 
 ## Unreleased
 
+Audit remediation. The first two items need signer support; KasKold adopts
+both.
+
+- `policy::input_claims::InputClaimLedger` lets a signer refuse a fee it never
+  showed. Kaspa's sighash commits only to the amount of the input being
+  signed, so a host could understate a different input in each of two
+  sessions and combine the signatures into one transaction.
+  - The ledger remembers the amount each signed transaction claimed for each
+    outpoint and refuses, atomically, any later claim that contradicts one.
+  - It stores 16-byte outpoint tags and 8-byte amount tags, HMAC-SHA256 under
+    a wallet secret, never outpoints or amounts.
+  - It holds the newest 128 claims; an outpoint evicted from the ring can be
+    claimed afresh. `encode`/`decode_from` give one fixed 3,076-byte encoding
+    for a signer to journal.
+- `crypto::session_signing_entropy` binds every provisional anti-klepto nonce
+  (transaction, covenant and private-swap adaptor) to the full 32-byte host
+  commitment. Before, a repeated device RNG output reused a nonce under two
+  different host commitments, which reveals the key.
+- Standard sends refuse a node feerate above 11,000 sompi/gram (100 times the
+  default) rather than pricing a plan at it. The node is untrusted, and an
+  inflated estimate would spend the wallet as fee.
+- The embedded password-KDF profile is v3: Argon2id 6 MiB with six passes,
+  up from three. The memory-time product stays at or above OWASP's
+  smallest-memory configuration. Ciphertext under the old v1 profile no
+  longer opens; readers accept only v2 (host, 64 MiB) and v3.
+  `meets_v1_minimum` is gone.
+- A KSSN envelope's signature count is checked against `MAX_INPUTS` and the
+  bytes actually present before anything is allocated, and an envelope that
+  signs one input twice is refused.
+- More secrets are cleared after use:
+  - BIP32 child derivation, BIP85, covenant keys, xprv/kpub encoding and the
+    BIP39 seed;
+  - ECDH shared points in ECIES;
+  - browser hex arguments, now decoded in place by one `hex_args` module.
+
+  `derivation::hmac::zeroize_buf` is gone; use `primitives::bytes::zeroize_bytes`.
+- ECIES derives its key from the ephemeral key, the recipient key and the
+  shared secret under the `KaspaPortal-ECIES-v2` domain, so a ciphertext is
+  bound to one exchange. Ciphertext from earlier releases does not decrypt.
+- Script numbers are read as consensus reads them. A negative operand, or one
+  that is not pushed minimally, is refused instead of being read as another
+  value.
+- The UTXO decoder refuses option tags other than 0 and 1, and trailing bytes
+  after an entry or a reply.
+- Address API:
+  - `encode_address`, `encode_p2pk` and `encode_address_str` are gone. Use
+    `encode_p2pk_address`, `encode_address_for_network` or
+    `encode_address_str_for_network`.
+  - ECDSA pay-to-public-key scripts are built and read by `p2pk_ecdsa_script`
+    and `p2pk_ecdsa_key`. They refuse a key that is not a compressed secp256k1
+    point, which would lock the funds forever.
+  - `script_address` names ECDSA P2PK outputs.
+- `decoder_progress` always returns JSON. Before the first frame it is
+  `{"total":0,"count":0,"bits":[]}`.
+- `docs/SECURITY.md` names the supported line (1.4.x) and how to report a
+  vulnerability privately.
+
 - Every lockfile takes `url` 2.5.9, which fixes RUSTSEC-2026-0592: `Url::origin()`
   overflowed the stack on nested `blob:` URLs. The ci workflow moves to
   `actions/checkout@v6`, `setup-python@v6` and `setup-node@v5`, which run on

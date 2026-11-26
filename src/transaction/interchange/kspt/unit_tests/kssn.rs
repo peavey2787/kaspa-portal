@@ -101,3 +101,30 @@ fn kssn_parser_covers_magic_sighash_and_empty_envelope_boundaries() {
         PsktError::InvalidSigHashType
     );
 }
+
+#[test]
+fn kssn_parser_refuses_a_count_the_envelope_cannot_hold_before_allocating() {
+    let mut header = [0u8; 9];
+    header[..4].copy_from_slice(b"KSSN");
+    header[4] = 1;
+    for count in [1u32, u32::MAX] {
+        header[5..9].copy_from_slice(&count.to_le_bytes());
+        let expected = if count == 1 {
+            PsktError::BufferTooShort
+        } else {
+            PsktError::TooManySignatures
+        };
+        assert_eq!(SignedResponse::parse(&header).unwrap_err(), expected);
+    }
+
+    let mut one = SignedResponse::new();
+    one.add_signature(3, SigHashType::All, &[0x42; 64])
+        .expect("signature");
+    let mut wire = [0u8; 128];
+    let len = one.serialize(&mut wire).expect("serialize KSSN");
+    wire[5..9].copy_from_slice(&2u32.to_le_bytes());
+    assert_eq!(
+        SignedResponse::parse(&wire[..len]).unwrap_err(),
+        PsktError::BufferTooShort
+    );
+}

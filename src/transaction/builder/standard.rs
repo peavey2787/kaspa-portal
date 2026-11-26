@@ -14,6 +14,10 @@ use crate::{
 /// The feerate (sompi per gram) a send is priced at when the node gives no
 /// estimate, and the rate an offline PSKB is priced at.
 const DEFAULT_PLANNER_FEE_RATE: u64 = 110;
+/// The highest node-reported feerate a plan is priced at. The node is
+/// untrusted: an inflated estimate would otherwise spend the wallet as fee,
+/// so a plan above this ceiling is refused rather than built.
+pub(super) const MAXIMUM_PLANNER_FEE_RATE: u64 = 100 * DEFAULT_PLANNER_FEE_RATE;
 const MINIMUM_PLANNER_FEE: u64 = 300_000;
 /// The most UTXOs an automatic send spends.
 const AUTOMATIC_SEND_INPUTS: usize = 8;
@@ -61,7 +65,7 @@ pub async fn create_send_with_payload(
     let utxos = wallet_utxos(wallet, client).await?;
     let pricing = SendPricing {
         payload,
-        fee_rate: planner_fee_rate(client).await,
+        fee_rate: planner_fee_rate(client).await?,
     };
     create_send_from_utxos(wallet, &prepared, pricing, utxos, AUTOMATIC_SEND_INPUTS)
 }
@@ -78,7 +82,7 @@ pub async fn create_send_limited(
     let utxos = wallet_utxos(wallet, client).await?;
     let pricing = SendPricing {
         payload: &[],
-        fee_rate: planner_fee_rate(client).await,
+        fee_rate: planner_fee_rate(client).await?,
     };
     create_send_from_utxos(wallet, &prepared, pricing, utxos, max_inputs)
 }
@@ -95,7 +99,7 @@ pub async fn create_send_selected(
     let selected = select_explicit(wallet_utxos(wallet, client).await?, indices)?;
     let pricing = SendPricing {
         payload: &[],
-        fee_rate: planner_fee_rate(client).await,
+        fee_rate: planner_fee_rate(client).await?,
     };
     create_send_selected_from_utxos(wallet, &prepared, pricing, selected)
 }
@@ -106,7 +110,7 @@ pub async fn create_consolidation(
     client: &NetworkClient,
 ) -> Result<String, String> {
     let utxos = wallet_utxos(wallet, client).await?;
-    create_consolidation_from_utxos(wallet, fee, utxos, planner_fee_rate(client).await)
+    create_consolidation_from_utxos(wallet, fee, utxos, planner_fee_rate(client).await?)
 }
 
 /// Build a send from caller-chosen UTXOs without a node, priced at the
@@ -141,12 +145,24 @@ async fn wallet_utxos(
 }
 
 /// The node's normal-priority feerate, or the default when it gives none.
-async fn planner_fee_rate(client: &NetworkClient) -> u64 {
-    crate::network::queries::fees::get(client)
+async fn planner_fee_rate(client: &NetworkClient) -> Result<u64, String> {
+    let reported = crate::network::queries::fees::get(client)
         .await
         .ok()
-        .and_then(|estimate| ceil_to_u64(estimate.normal_sompi_per_gram))
-        .unwrap_or(DEFAULT_PLANNER_FEE_RATE)
+        .and_then(|estimate| ceil_to_u64(estimate.normal_sompi_per_gram));
+    bounded_planner_fee_rate(reported)
+}
+
+/// The rate a plan is priced at: the node's, unless it gave none (the
+/// default) or one above [`MAXIMUM_PLANNER_FEE_RATE`] (refused).
+pub(super) fn bounded_planner_fee_rate(reported: Option<u64>) -> Result<u64, String> {
+    match reported {
+        None => Ok(DEFAULT_PLANNER_FEE_RATE),
+        Some(rate) if rate <= MAXIMUM_PLANNER_FEE_RATE => Ok(rate),
+        Some(rate) => Err(format!(
+            "the node's feerate of {rate} sompi/gram exceeds the {MAXIMUM_PLANNER_FEE_RATE} sompi/gram ceiling"
+        )),
+    }
 }
 
 #[derive(Clone, Debug)]

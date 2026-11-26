@@ -215,3 +215,41 @@ fn utxo_entry_count_limit_is_inclusive() {
     let over = utxo::decode(&wrap_entries(&1_000_001u32.to_le_bytes())).unwrap_err();
     assert!(matches!(over, NetworkError::InvalidLength), "{over:?}");
 }
+
+#[test]
+fn utxo_response_refuses_unknown_presence_tags_and_unread_bytes() {
+    crate::test_support::assert_err(
+        &utxo::decode(&one_entry_response(&encoded_entry(2, 37, 1, None))),
+        r#"InvalidEncoding("entry metadata has presence tag 2")"#,
+    );
+    crate::test_support::assert_err(
+        &utxo::decode(&one_entry_response(&encoded_entry(0, 37, 2, Some(2)))),
+        r#"InvalidEncoding("covenant id has presence tag 2")"#,
+    );
+
+    // A byte after the UTXO body, inside its length-prefixed blob.
+    let mut utxo_padded = encoded_entry(0, 37, 1, Some(0));
+    let utxo_len_at = 2 + 4 + 37;
+    let utxo_len = u32::from_le_bytes(
+        utxo_padded[utxo_len_at..utxo_len_at + 4]
+            .try_into()
+            .unwrap(),
+    );
+    assert_eq!(
+        utxo_padded.len(),
+        utxo_len_at + 4 + usize::try_from(utxo_len).unwrap()
+    );
+    crate::test_support::assert_err(
+        &utxo::decode(&one_entry_response(&utxo_padded)),
+        r#"InvalidEncoding("trailing bytes after UTXO")"#,
+    );
+
+    // A byte after the entry's last field, inside the entry blob.
+    utxo_padded.truncate(utxo_padded.len() - 1);
+    utxo_padded[utxo_len_at..utxo_len_at + 4].copy_from_slice(&(utxo_len - 1).to_le_bytes());
+    utxo_padded.push(0xee);
+    crate::test_support::assert_err(
+        &utxo::decode(&one_entry_response(&utxo_padded)),
+        r#"InvalidEncoding("trailing bytes after UTXO entry")"#,
+    );
+}

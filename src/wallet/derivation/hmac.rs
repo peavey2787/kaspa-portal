@@ -13,68 +13,24 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-// HMAC-SHA512 (RFC 2104)
-// 100% Rust, no-std, no-alloc
-//
-// Manual HMAC-SHA512 implementation shared between
-// BIP39 (PBKDF2) and BIP32 (master key + child derivation).
-//
-// Uses only the `sha2` crate — no additional dependencies.
+//! HMAC (RFC 2104) over SHA-512 and SHA-256, shared by BIP39 PBKDF2, BIP32
+//! derivation and the covenant binding tokens. Both use the `hmac` crate.
 
-use sha2::{Digest, Sha512};
+use hmac::{Hmac, Mac};
+use sha2::{Sha256, Sha512};
 
-const BLOCK_SIZE: usize = 128; // SHA-512 block size
-const IPAD: u8 = 0x36;
-const OPAD: u8 = 0x5C;
-
-/// HMAC-SHA512 (RFC 2104)
-///
-/// HMAC(K, m) = H((K' ⊕ opad) || H((K' ⊕ ipad) || m))
-/// where K' = K if len(K) ≤ block_size, or H(K) if len(K) > block_size
+/// HMAC-SHA512 of `message` under `key`.
 pub fn hmac_sha512(key: &[u8], message: &[u8]) -> [u8; 64] {
-    // Step 1: Si key > block_size, key = SHA512(key)
-    let mut k_prime = [0u8; BLOCK_SIZE];
-    if key.len() > BLOCK_SIZE {
-        let mut hasher = Sha512::new();
-        hasher.update(key);
-        let hash = hasher.finalize();
-        k_prime[..64].copy_from_slice(&hash);
-    } else {
-        k_prime[..key.len()].copy_from_slice(key);
-    }
-    // Resto ya es cero (padding)
-
-    // Step 2: inner = H((K' ⊕ ipad) || message)
-    let mut inner_hasher = Sha512::new();
-    let mut ipad_key = [0u8; BLOCK_SIZE];
-    for i in 0..BLOCK_SIZE {
-        ipad_key[i] = k_prime[i] ^ IPAD;
-    }
-    inner_hasher.update(ipad_key);
-    inner_hasher.update(message);
-    let inner_hash = inner_hasher.finalize();
-
-    // Step 3: outer = H((K' ⊕ opad) || inner_hash)
-    let mut outer_hasher = Sha512::new();
-    let mut opad_key = [0u8; BLOCK_SIZE];
-    for i in 0..BLOCK_SIZE {
-        opad_key[i] = k_prime[i] ^ OPAD;
-    }
-    outer_hasher.update(opad_key);
-    outer_hasher.update(inner_hash);
-    let outer_hash = outer_hasher.finalize();
-
-    // Zeroize sensitive material
-    zeroize_buf(&mut k_prime);
-    zeroize_buf(&mut ipad_key);
-    zeroize_buf(&mut opad_key);
-
-    let mut result = [0u8; 64];
-    result.copy_from_slice(&outer_hash);
-    result
+    let mut mac = Hmac::<Sha512>::new_from_slice(key).expect("HMAC accepts keys of any length");
+    mac.update(message);
+    mac.finalize().into_bytes().into()
 }
 
-/// Securely zeroize a buffer through the shared volatile-clearing primitive.
-pub fn zeroize_buf(buf: &mut [u8]) {
-    crate::primitives::bytes::zeroize_bytes(buf);
+/// HMAC-SHA256 of the concatenation of `parts` under `key`.
+pub fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts keys of any length");
+    for part in parts {
+        mac.update(part);
+    }
+    mac.finalize().into_bytes().into()
 }

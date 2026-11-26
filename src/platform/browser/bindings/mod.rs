@@ -1,5 +1,6 @@
 //! Thin wasm-bindgen bindings. All consensus/security logic lives in core domains.
 mod core;
+mod hex_args;
 mod indexer;
 mod portal;
 mod randomness;

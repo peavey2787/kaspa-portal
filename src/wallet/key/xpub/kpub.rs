@@ -15,11 +15,11 @@
 
 // Kaspa extended-public-key derivation, canonical text encoding, and import.
 
+use crate::primitives::bytes::zeroize_bytes;
 use crate::wallet::derivation::bip32::{
     derive_multisig_account_key, derive_path, Bip32Error, ExtendedPrivKey, ExtendedPubKey,
     HARDENED_BIT,
 };
-use crate::wallet::derivation::hmac::zeroize_buf;
 use crate::wallet::key::account::{
     decode_account_key_text, encode_account_key_text, validate_account_key_payload,
     ACCOUNT_KEY_CHILD_INDEX, ACCOUNT_KEY_DEPTH, ACCOUNT_KEY_VERSION,
@@ -66,7 +66,7 @@ pub fn parse_kpub_parts(text: &[u8]) -> Option<KpubParts> {
     let mut payload = [0u8; XPUB_PAYLOAD_LEN];
     decode_kpub_or_xpub(text, &mut payload).ok()?;
     let parts = parts_from_payload(&payload);
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     parts
 }
 
@@ -83,7 +83,7 @@ pub fn serialize_kpub_parts(
     payload[13..45].copy_from_slice(&parts.chain_code);
     payload[45..78].copy_from_slice(&parts.pubkey);
     let result = encode_kpub_text(&payload, out);
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     result
 }
 
@@ -177,7 +177,7 @@ pub fn normalize_kpub_text(text: &[u8], out: &mut [u8; KPUB_MAX_LEN]) -> Result<
     let mut payload = [0u8; XPUB_PAYLOAD_LEN];
     decode_kpub_or_xpub(text, &mut payload)?;
     let result = encode_kpub_text(&payload, out);
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     result
 }
 
@@ -196,7 +196,7 @@ pub fn serialize_kpub(
         &mut payload,
     )?;
     let result = encode_kpub_text(&payload, out);
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     result
 }
 
@@ -214,7 +214,7 @@ pub fn serialize_account_kpub(
         &mut payload,
     )?;
     let result = encode_kpub_text(&payload, out);
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     result
 }
 
@@ -261,7 +261,7 @@ pub fn import_kpub(kpub_text: &[u8]) -> Result<ExtendedPubKey, Bip32Error> {
     let mut payload = [0u8; XPUB_PAYLOAD_LEN];
     decode_kpub_or_xpub(kpub_text, &mut payload)?;
     let result = import_kpub_raw(&payload);
-    zeroize_buf(&mut payload);
+    zeroize_bytes(&mut payload);
     result
 }
 

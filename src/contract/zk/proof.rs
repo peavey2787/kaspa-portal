@@ -17,7 +17,7 @@ fn wasm_rng() -> Result<StdRng, String> {
     let mut seed = [0u8; 32];
     getrandom::getrandom(&mut seed).map_err(|error| format!("Browser RNG failed: {error}"))?;
     let rng = StdRng::from_seed(seed);
-    seed.fill(0);
+    crate::primitives::bytes::zeroize_bytes(&mut seed);
     Ok(rng)
 }
 

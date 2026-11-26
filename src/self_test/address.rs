@@ -1,6 +1,6 @@
 //! Power-on known-answer self-test, shared with the unit tests.
 
-use crate::primitives::address::{decode_address, encode_p2pk, MAX_ADDR_LEN};
+use crate::primitives::address::{decode_address, encode_p2pk_address};
 
 /// The official rusty-kaspa address of the all-zero x-only key.
 const ZERO_KEY_ADDRESS: &str =
@@ -31,17 +31,11 @@ pub fn run_address_tests() -> (u32, u32) {
 }
 
 fn encodes_to(pubkey: &[u8; 32], expected: &str) -> bool {
-    let mut buf = [0u8; MAX_ADDR_LEN];
-    let len = encode_p2pk(pubkey, &mut buf);
-    buf[..len] == *expected.as_bytes()
+    encode_p2pk_address(pubkey, "kaspa") == expected
 }
 
 fn distinct_keys_encode_distinctly() -> bool {
-    let mut first = [0u8; MAX_ADDR_LEN];
-    let mut second = [0u8; MAX_ADDR_LEN];
-    let first_len = encode_p2pk(&[0x01; 32], &mut first);
-    let second_len = encode_p2pk(&[0x02; 32], &mut second);
-    first[..first_len] != second[..second_len]
+    encode_p2pk_address(&[0x01; 32], "kaspa") != encode_p2pk_address(&[0x02; 32], "kaspa")
 }
 
 /// The whole chain: entropy → mnemonic → seed → BIP32 path → address.

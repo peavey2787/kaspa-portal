@@ -17,12 +17,6 @@ struct TrailerState {
     last_output_ms45: Option<u8>,
     last_covenant: Option<u8>,
     last_covenant_execution: Option<u8>,
-    input_derivation: [bool; 256],
-    output_derivation: [bool; 256],
-    input_ms45: [bool; 256],
-    output_ms45: [bool; 256],
-    covenant: [bool; 256],
-    covenant_execution: [bool; 256],
 }
 impl TrailerState {
     const fn new() -> Self {
@@ -36,12 +30,6 @@ impl TrailerState {
             last_output_ms45: None,
             last_covenant: None,
             last_covenant_execution: None,
-            input_derivation: [false; 256],
-            output_derivation: [false; 256],
-            input_ms45: [false; 256],
-            output_ms45: [false; 256],
-            covenant: [false; 256],
-            covenant_execution: [false; 256],
         }
     }
 }
@@ -90,12 +78,20 @@ fn require_canonical_marker_order(marker: u8, state: &mut TrailerState) -> Resul
     Ok(())
 }
 
-fn require_increasing(position: u8, last: &mut Option<u8>) -> Result<(), WireError> {
-    if last.is_some_and(|prior| position <= prior) {
+/// Read a trailer's position: each kind lists its positions strictly
+/// increasing, which also makes them unique, and inside the transaction's
+/// `count` inputs or outputs.
+fn read_position(
+    reader: &mut Reader<'_>,
+    last: &mut Option<u8>,
+    count: u32,
+) -> Result<u8, WireError> {
+    let position = reader.u8()?;
+    if last.is_some_and(|prior| position <= prior) || u32::from(position) >= count {
         return Err(WireError::InvalidTrailer);
     }
     *last = Some(position);
-    Ok(())
+    Ok(position)
 }
 
 fn read_trailer<S: DecodeSink>(
@@ -192,13 +188,8 @@ fn read_input_derivation<S: DecodeSink>(
     sink: &mut S,
     state: &mut TrailerState,
 ) -> Result<(), DecodeError<S::Error>> {
-    let position = reader.u8()?;
-    require_increasing(position, &mut state.last_input_derivation)?;
-    if u32::from(position) >= inputs || state.input_derivation[usize::from(position)] {
-        return Err(WireError::InvalidTrailer.into());
-    }
+    let position = read_position(reader, &mut state.last_input_derivation, inputs)?;
     let value = read_derivation_body(reader)?;
-    state.input_derivation[usize::from(position)] = true;
     sink.input_derivation(position, value)
         .map_err(DecodeError::Sink)
 }
@@ -209,13 +200,12 @@ fn read_output_derivation<S: DecodeSink>(
     sink: &mut S,
     state: &mut TrailerState,
 ) -> Result<(), DecodeError<S::Error>> {
-    let position = reader.u8()?;
-    require_increasing(position, &mut state.last_output_derivation)?;
-    if position >= outputs || state.output_derivation[usize::from(position)] {
-        return Err(WireError::InvalidTrailer.into());
-    }
+    let position = read_position(
+        reader,
+        &mut state.last_output_derivation,
+        u32::from(outputs),
+    )?;
     let value = read_derivation_body(reader)?;
-    state.output_derivation[usize::from(position)] = true;
     sink.output_derivation(position, value)
         .map_err(DecodeError::Sink)
 }
@@ -238,13 +228,8 @@ fn read_ms45_input<S: DecodeSink>(
     sink: &mut S,
     state: &mut TrailerState,
 ) -> Result<(), DecodeError<S::Error>> {
-    let position = reader.u8()?;
-    require_increasing(position, &mut state.last_input_ms45)?;
-    if u32::from(position) >= inputs || state.input_ms45[usize::from(position)] {
-        return Err(WireError::InvalidTrailer.into());
-    }
+    let position = read_position(reader, &mut state.last_input_ms45, inputs)?;
     let value = read_ms45_body(reader)?;
-    state.input_ms45[usize::from(position)] = true;
     sink.input_ms45(position, value).map_err(DecodeError::Sink)
 }
 
@@ -254,13 +239,8 @@ fn read_ms45_output<S: DecodeSink>(
     sink: &mut S,
     state: &mut TrailerState,
 ) -> Result<(), DecodeError<S::Error>> {
-    let position = reader.u8()?;
-    require_increasing(position, &mut state.last_output_ms45)?;
-    if position >= outputs || state.output_ms45[usize::from(position)] {
-        return Err(WireError::InvalidTrailer.into());
-    }
+    let position = read_position(reader, &mut state.last_output_ms45, u32::from(outputs))?;
     let value = read_ms45_body(reader)?;
-    state.output_ms45[usize::from(position)] = true;
     sink.output_ms45(position, value).map_err(DecodeError::Sink)
 }
 
@@ -271,17 +251,12 @@ fn read_covenant<S: DecodeSink>(
     sink: &mut S,
     state: &mut TrailerState,
 ) -> Result<(), DecodeError<S::Error>> {
-    let position = reader.u8()?;
-    require_increasing(position, &mut state.last_covenant)?;
+    let position = read_position(reader, &mut state.last_covenant, u32::from(outputs))?;
     let authorizing = reader.u16()?;
-    if position >= outputs
-        || u32::from(authorizing) >= inputs
-        || state.covenant[usize::from(position)]
-    {
+    if u32::from(authorizing) >= inputs {
         return Err(WireError::InvalidTrailer.into());
     }
     let id = reader.array::<32>()?;
-    state.covenant[usize::from(position)] = true;
     sink.covenant(position, authorizing, id)
         .map_err(DecodeError::Sink)
 }
@@ -292,11 +267,7 @@ fn read_covenant_execution<S: DecodeSink>(
     sink: &mut S,
     state: &mut TrailerState,
 ) -> Result<(), DecodeError<S::Error>> {
-    let position = reader.u8()?;
-    require_increasing(position, &mut state.last_covenant_execution)?;
-    if u32::from(position) >= inputs || state.covenant_execution[usize::from(position)] {
-        return Err(WireError::InvalidTrailer.into());
-    }
+    let position = read_position(reader, &mut state.last_covenant_execution, inputs)?;
     let value = CovenantExecution {
         supplied_mask: reader.u16()?,
         supplied_true_mask: reader.u16()?,
@@ -304,7 +275,6 @@ fn read_covenant_execution<S: DecodeSink>(
     if !value.is_well_formed() {
         return Err(WireError::InvalidTrailer.into());
     }
-    state.covenant_execution[usize::from(position)] = true;
     sink.covenant_execution(position, value)
         .map_err(DecodeError::Sink)
 }

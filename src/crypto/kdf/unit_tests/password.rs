@@ -5,36 +5,37 @@ use super::{
     derive_key_32_with_params, derive_key_32_with_workspace, encode_metadata, parse_metadata,
     validate_benchmark_inputs, workspace_block_count, zeroize_workspace, PasswordKdfBlock,
     PasswordKdfError, PasswordKdfParams, PasswordKdfPurpose, ARGON2_VERSION_13, KDF_ID_ARGON2ID,
-    PROFILE_VERSION_1, PROFILE_VERSION_2, V1_MEMORY_KIB, V1_PARALLELISM, V1_TIME_COST,
-    V2_MEMORY_KIB,
+    PROFILE_VERSION_2, PROFILE_VERSION_3, V2_MEMORY_KIB, V2_TIME_COST, V3_MEMORY_KIB,
+    V3_PARALLELISM, V3_TIME_COST,
 };
 
 const PASSWORD: &[u8] = b"CorrectHorse9";
 const SALT: [u8; 16] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
 ];
-// Independent vectors: argon2-cffi (reference C implementation), Argon2id v19,
-// m=6144 KiB, t=3, p=1, salt = SHA-256 effective salt for each purpose domain.
+// Independent vectors: a standalone RFC 9106 Argon2id implementation (checked
+// against argon2-cffi's m=6144 KiB, t=3 output), Argon2id v19, m=6144 KiB, t=6,
+// p=1, salt = SHA-256 effective salt for each purpose domain.
 const PORTABLE_EXPECTED: [u8; 32] = [
-    0x5f, 0x5e, 0x20, 0x3b, 0x2f, 0x90, 0x85, 0x65, 0xe3, 0x59, 0xd3, 0xb3, 0x95, 0xe6, 0xe3, 0xc2,
-    0x56, 0x3f, 0xf3, 0x42, 0x6b, 0x94, 0xbf, 0xfc, 0x26, 0x72, 0x4f, 0xed, 0x0b, 0xa3, 0x24, 0x4b,
+    0x96, 0xd2, 0x45, 0x1e, 0x8b, 0xd4, 0x34, 0x31, 0x85, 0x33, 0xf0, 0xf0, 0x2d, 0x8b, 0x54, 0x79,
+    0xa7, 0x29, 0xd7, 0xa1, 0xc7, 0x8e, 0x0d, 0x5a, 0x74, 0x7a, 0x34, 0x13, 0x7b, 0x5d, 0xd4, 0xd4,
 ];
-// Same derivation with the v2 host profile (m=65536 KiB), argon2-cffi.
+// Same derivation with the v2 host profile (m=65536 KiB, t=3), argon2-cffi.
 const PORTABLE_HOST_EXPECTED: [u8; 32] = [
     0x71, 0x16, 0x99, 0x0e, 0x2a, 0xd3, 0x81, 0x11, 0x46, 0x06, 0x67, 0x4f, 0x57, 0xd1, 0xc8, 0x4f,
     0xe0, 0x21, 0x97, 0x31, 0x7d, 0x5d, 0x89, 0x8c, 0x95, 0xde, 0x45, 0xd7, 0x22, 0x6f, 0xed, 0x8a,
 ];
 const WALLET_EXPECTED: [u8; 32] = [
-    0x50, 0xea, 0x7f, 0x1d, 0x84, 0x58, 0x42, 0xb2, 0xa1, 0x07, 0x16, 0x8e, 0xd8, 0x61, 0x58, 0xb7,
-    0x50, 0x5c, 0xc7, 0x2b, 0x58, 0x9c, 0xc7, 0x91, 0xbd, 0xac, 0x8a, 0x78, 0xdf, 0x2c, 0x86, 0x58,
+    0x3f, 0xa5, 0x13, 0xa5, 0x69, 0x40, 0x58, 0x83, 0x62, 0x85, 0x37, 0x27, 0x30, 0x0a, 0x49, 0xf8,
+    0xb7, 0xeb, 0x15, 0xb5, 0x9b, 0xff, 0x49, 0xd9, 0xbb, 0xe5, 0xea, 0xd3, 0xbb, 0x62, 0xf9, 0x2d,
 ];
 const TRANSPORT_EXPECTED: [u8; 32] = [
-    0xef, 0x78, 0x38, 0xf2, 0xc4, 0x23, 0xbd, 0x70, 0xbe, 0xdc, 0xcb, 0xf4, 0x05, 0x6b, 0xc8, 0xa5,
-    0x61, 0xa5, 0xee, 0xcf, 0x34, 0xdb, 0xf4, 0x66, 0xdb, 0x18, 0xab, 0xb3, 0x99, 0x38, 0x37, 0x41,
+    0xa3, 0xf8, 0xd1, 0xad, 0x10, 0x45, 0xaf, 0xb6, 0x1f, 0x41, 0xd2, 0x63, 0xf4, 0xe4, 0xd1, 0x33,
+    0x42, 0x82, 0xd0, 0xb9, 0xc8, 0xb1, 0xe2, 0xea, 0x3e, 0x68, 0x1b, 0x39, 0x8e, 0xc3, 0x17, 0x21,
 ];
 const DEVICE_BOUND_EXPECTED: [u8; 32] = [
-    0xd5, 0x93, 0x71, 0xf4, 0xb3, 0x43, 0xc9, 0x02, 0x2e, 0x56, 0x76, 0xad, 0xf0, 0x32, 0xad, 0x97,
-    0x4e, 0xfc, 0x8e, 0x1c, 0x76, 0xdd, 0xcc, 0x3a, 0xff, 0xc7, 0x57, 0xdd, 0xa5, 0x5a, 0x47, 0xc5,
+    0x17, 0x34, 0x32, 0x45, 0x5c, 0xb5, 0x88, 0x1f, 0xbf, 0x4a, 0xbb, 0x27, 0x36, 0xe2, 0x4b, 0x9d,
+    0xd9, 0x1f, 0xea, 0xf9, 0x55, 0x5e, 0x97, 0x88, 0xaa, 0xec, 0x22, 0x8b, 0xec, 0x67, 0x39, 0x9e,
 ];
 
 #[test]
@@ -52,7 +53,7 @@ fn argon2id_v19_known_answers_cover_supported_policy_domains() {
 }
 
 #[test]
-fn host_profile_is_v1_with_64_mib_and_matches_the_reference_vector() {
+fn host_profile_is_64_mib_with_three_passes_and_matches_the_reference_vector() {
     let host = PasswordKdfParams::host();
     assert_eq!(
         host,
@@ -60,11 +61,11 @@ fn host_profile_is_v1_with_64_mib_and_matches_the_reference_vector() {
             profile_version: PROFILE_VERSION_2,
             argon_version: ARGON2_VERSION_13,
             m_cost_kib: V2_MEMORY_KIB,
-            t_cost: V1_TIME_COST,
-            p_cost: V1_PARALLELISM,
+            t_cost: V2_TIME_COST,
+            p_cost: V3_PARALLELISM,
         }
     );
-    assert_eq!(V2_MEMORY_KIB, 64 * 1024);
+    assert_eq!((V2_MEMORY_KIB, V2_TIME_COST), (64 * 1024, 3));
     assert_eq!(
         derive_key_32_with_params(PasswordKdfPurpose::PortableBackup, PASSWORD, &SALT, host),
         Ok(PORTABLE_HOST_EXPECTED)
@@ -79,14 +80,14 @@ fn profile_predicates_accept_exactly_the_two_fixed_profiles() {
     let host = PasswordKdfParams::host();
     assert!(current.is_current() & !current.is_host() & current.is_supported());
     assert!(host.is_host() & !host.is_current() & host.is_supported());
-    // Mixing one profile's version with the other's memory matches neither.
+    // Mixing one profile's version with the other's costs matches neither.
     let mixed = [
         PasswordKdfParams {
             profile_version: PROFILE_VERSION_2,
             ..current
         },
         PasswordKdfParams {
-            profile_version: PROFILE_VERSION_1,
+            profile_version: PROFILE_VERSION_3,
             ..host
         },
     ];
@@ -110,36 +111,40 @@ fn profile_predicates_accept_exactly_the_two_fixed_profiles() {
 }
 
 #[test]
-fn current_and_minimum_predicates_cover_every_field() {
+fn current_predicate_covers_every_field() {
     let current = PasswordKdfParams::current();
-    let mut ok = current.is_current() & current.meets_v1_minimum();
-
-    let mut changed = current;
-    changed.profile_version = PROFILE_VERSION_1 + 1;
-    ok &= !changed.is_current();
-
-    changed = current;
-    changed.argon_version = ARGON2_VERSION_13 - 1;
-    ok &= !changed.is_current() & !changed.meets_v1_minimum();
-
-    changed = current;
-    changed.m_cost_kib = V1_MEMORY_KIB - 1;
-    ok &= !changed.is_current() & !changed.meets_v1_minimum();
-
-    changed = current;
-    changed.t_cost = V1_TIME_COST - 1;
-    ok &= !changed.is_current() & !changed.meets_v1_minimum();
-
-    changed = current;
-    changed.p_cost = V1_PARALLELISM - 1;
-    ok &= !changed.is_current() & !changed.meets_v1_minimum();
-    assert!(ok);
+    assert_eq!(
+        current,
+        PasswordKdfParams {
+            profile_version: PROFILE_VERSION_3,
+            argon_version: ARGON2_VERSION_13,
+            m_cost_kib: 6 * 1024,
+            t_cost: 6,
+            p_cost: 1,
+        }
+    );
+    // The embedded profile's memory-time product meets OWASP's 7 MiB, t=5 floor.
+    assert!(u64::from(V3_MEMORY_KIB) * u64::from(V3_TIME_COST) >= 7 * 1024 * 5);
+    for edit in [
+        |p: &mut PasswordKdfParams| p.profile_version -= 1,
+        |p: &mut PasswordKdfParams| p.argon_version -= 1,
+        |p: &mut PasswordKdfParams| p.m_cost_kib -= 1,
+        |p: &mut PasswordKdfParams| p.t_cost -= 1,
+        |p: &mut PasswordKdfParams| p.p_cost -= 1,
+    ] {
+        let mut changed = current;
+        edit(&mut changed);
+        assert!(
+            !changed.is_current() & !changed.is_supported(),
+            "{changed:?}"
+        );
+    }
 }
 
 #[test]
 fn allocation_failure_is_fail_closed_without_parameter_downgrade() {
     let parameters = PasswordKdfParams::current();
-    let count = V1_MEMORY_KIB as usize;
+    let count = V3_MEMORY_KIB as usize;
     let mut ok = workspace_block_count(parameters) == Ok(count);
     let mut workspace = vec![PasswordKdfBlock::default(); count];
     ok &= derive_key_32_with_workspace(
@@ -239,10 +244,10 @@ fn metadata_roundtrip_rejects_parameter_downgrade_and_unknown_kdf_tamper() {
     changed[3] = 0;
     ok &= parse_metadata(&changed) == rejected;
     changed = metadata;
-    changed[4..8].copy_from_slice(&(V1_MEMORY_KIB - 1).to_le_bytes());
+    changed[4..8].copy_from_slice(&(V3_MEMORY_KIB - 1).to_le_bytes());
     ok &= parse_metadata(&changed) == rejected;
     changed = metadata;
-    changed[8..12].copy_from_slice(&(V1_TIME_COST - 1).to_le_bytes());
+    changed[8..12].copy_from_slice(&(V3_TIME_COST - 1).to_le_bytes());
     ok &= parse_metadata(&changed) == rejected;
     assert!(ok);
 }
@@ -292,7 +297,7 @@ fn benchmark_entry_points_cover_success_validation_and_workspace_failures() {
     ok &= derive_benchmark_key_32(PasswordKdfPurpose::PortableBackup, b"", &SALT, current)
         == Err(PasswordKdfError::UnsupportedParameters);
 
-    let count = V1_MEMORY_KIB as usize;
+    let count = V3_MEMORY_KIB as usize;
     let mut workspace = vec![PasswordKdfBlock::default(); count];
     ok &= derive_benchmark_key_32_with_workspace(
         PasswordKdfPurpose::PortableBackup,

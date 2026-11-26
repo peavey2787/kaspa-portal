@@ -9,14 +9,11 @@
 #[cfg(not(feature = "std"))]
 use crate::alloc_prelude::*;
 
+use crate::wallet::derivation::bip32::{derive_child_pub, ExtendedPubKey, HARDENED_BIT};
 use crate::wallet::derivation::kip22::{self, Chain};
-use hmac::{Hmac, Mac};
 use k256::elliptic_curve::sec1::ToSec1Point;
 use k256::PublicKey;
 use serde::{Deserialize, Serialize};
-use sha2::Sha512;
-
-type HmacSha512 = Hmac<Sha512>;
 
 // ─── Data types ───
 
@@ -107,46 +104,24 @@ impl ExtPubKey {
 
     /// Derive a non-hardened child key from the compressed parent key and child index.
     pub fn derive_child(&self, index: u32) -> Result<Self, String> {
-        if index >= 0x80000000 {
+        if index & HARDENED_BIT != 0 {
             return Err("Cannot derive hardened child from public key".into());
         }
-
-        let parent_point = self.key.to_sec1_point(true);
-        let parent_bytes = parent_point.as_bytes(); // 33 bytes compressed
-
-        let mut mac =
-            HmacSha512::new_from_slice(&self.chain_code).map_err(|_| "HMAC init failed")?;
-        mac.update(parent_bytes);
-        mac.update(&index.to_be_bytes());
-        let result = mac.finalize().into_bytes();
-
-        let il = &result[..32]; // tweak scalar
-        let ir = &result[32..]; // child chain code
-
-        // Child key = parent_key + il*G (point addition via scalar tweak)
-        use k256::elliptic_curve::ops::Add;
-        use k256::elliptic_curve::ScalarValue;
-        use k256::Secp256k1;
-
-        let tweak = ScalarValue::<Secp256k1>::from_slice(il)
-            .map_err(|e| format!("Invalid tweak: {}", e))?;
-        let tweak_scalar = k256::Scalar::from(tweak);
-
-        let parent_point = self.key.to_projective();
-        let tweak_point = k256::ProjectivePoint::GENERATOR * tweak_scalar;
-        let child_point = parent_point.add(&tweak_point);
-
-        let child_affine = child_point.to_affine();
-        let child_key = PublicKey::from_affine(child_affine)
+        let mut pubkey = [0u8; 33];
+        pubkey.copy_from_slice(self.key.to_sec1_point(true).as_bytes());
+        let parent = ExtendedPubKey {
+            pubkey,
+            chain_code: self.chain_code,
+            depth: self.depth,
+        };
+        let child = derive_child_pub(&parent, index)
+            .map_err(|_| format!("Child {index} has no valid public key"))?;
+        let key = PublicKey::from_sec1_bytes(&child.pubkey)
             .map_err(|e| format!("Invalid child key: {}", e))?;
-
-        let mut child_chain = [0u8; 32];
-        child_chain.copy_from_slice(ir);
-
         Ok(Self {
-            key: child_key,
-            chain_code: child_chain,
-            depth: self.depth + 1,
+            key,
+            chain_code: child.chain_code,
+            depth: child.depth,
         })
     }
 

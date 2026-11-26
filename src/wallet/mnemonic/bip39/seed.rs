@@ -1,7 +1,8 @@
 // BIP39 mnemonic serialization and seed derivation.
 
 use super::{Mnemonic12, Mnemonic24, Seed};
-use crate::wallet::derivation::hmac::{hmac_sha512, zeroize_buf};
+use crate::primitives::bytes::zeroize_bytes;
+use crate::wallet::derivation::hmac::hmac_sha512;
 use crate::wallet::mnemonic::wordlist::WORDLIST;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -74,8 +75,8 @@ impl SeedDerivation {
             );
             self.result = self.u_prev;
             self.rounds_complete = 1;
-            zeroize_buf(&mut salt_with_index);
-            zeroize_buf(&mut self.salt_buf);
+            zeroize_bytes(&mut salt_with_index);
+            zeroize_bytes(&mut self.salt_buf);
             self.salt_len = 0;
         }
 
@@ -183,8 +184,8 @@ fn seed_from_indices(indices: &[u16], passphrase: &str, checkpoint: &mut impl Fn
         checkpoint,
     );
 
-    zeroize_buf(&mut phrase_buf);
-    zeroize_buf(&mut salt_buf);
+    zeroize_bytes(&mut phrase_buf);
+    zeroize_bytes(&mut salt_buf);
     seed
 }
 
@@ -262,8 +263,8 @@ fn pbkdf2_hmac_sha512(
     checkpoint();
 
     // Zeroize temporaries
-    zeroize_buf(&mut u_prev);
-    zeroize_buf(&mut salt_with_index);
+    zeroize_bytes(&mut u_prev);
+    zeroize_bytes(&mut salt_with_index);
 
     Seed { bytes: result }
 }

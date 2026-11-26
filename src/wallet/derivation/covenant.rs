@@ -15,13 +15,15 @@
 
 use sha2::{Digest, Sha256};
 
-use super::bip32::{
-    derive_child, derive_path, Bip32Error, ExtendedPrivKey, HARDENED_BIT as HARDENED,
+use super::{
+    bip32::{derive_child, derive_path, Bip32Error, ExtendedPrivKey, HARDENED_BIT as HARDENED},
+    hmac::hmac_sha256,
 };
 use crate::crypto::{
     anti_klepto,
     schnorr::{self, SchnorrError, SchnorrSignature},
 };
+use crate::primitives::bytes::constant_time_eq_32;
 
 const COVENANT_PURPOSE: u32 = 0x8000_2720;
 const KASPA_COIN_TYPE: u32 = 0x8001_b207;
@@ -115,7 +117,7 @@ pub fn covenant_binding_matches(
     token: &[u8; 32],
 ) -> Result<bool, CovenantKeyError> {
     let expected = covenant_binding_token(seed, instance_id, script_hash)?;
-    Ok(constant_time_eq(&expected, token))
+    Ok(constant_time_eq_32(&expected, token))
 }
 
 /// Produce the provisional BIP340 signature used by the covenant anti-klepto
@@ -198,7 +200,7 @@ pub fn private_swap_binding_matches(
     token: &[u8; 32],
 ) -> Result<bool, CovenantKeyError> {
     let expected = private_swap_binding_token(seed, instance_id, script_hash)?;
-    Ok(constant_time_eq(&expected, token))
+    Ok(constant_time_eq_32(&expected, token))
 }
 
 /// Derive the per-instance Private Swap adaptor secret under its own hardened
@@ -313,38 +315,6 @@ fn derive_covenant_branch(
         current = child;
     }
     Ok(current)
-}
-
-fn hmac_sha256(key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
-    let mut inner_pad = [0x36u8; 64];
-    let mut outer_pad = [0x5cu8; 64];
-    for index in 0..key.len() {
-        inner_pad[index] ^= key[index];
-        outer_pad[index] ^= key[index];
-    }
-    let mut inner = Sha256::new();
-    inner.update(inner_pad);
-    for part in parts {
-        inner.update(part);
-    }
-    let digest = inner.finalize();
-    let mut inner_hash = [0u8; 32];
-    inner_hash.copy_from_slice(&digest);
-    let mut outer = Sha256::new();
-    outer.update(outer_pad);
-    outer.update(inner_hash);
-    let result: [u8; 32] = outer.finalize().into();
-    inner_pad.fill(0);
-    outer_pad.fill(0);
-    inner_hash.fill(0);
-    result
-}
-
-fn constant_time_eq(left: &[u8; 32], right: &[u8; 32]) -> bool {
-    left.iter()
-        .zip(right)
-        .fold(0u8, |diff, (a, b)| diff | (a ^ b))
-        == 0
 }
 
 #[cfg(test)]

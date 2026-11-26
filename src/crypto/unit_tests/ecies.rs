@@ -75,3 +75,32 @@ fn malformed_key_and_ciphertext_boundaries_fail_closed() {
         Err("invalid recipient pubkey")
     );
 }
+
+#[test]
+fn the_key_is_bound_to_the_ephemeral_and_recipient_public_keys() {
+    let priv_bytes = [0x42u8; 32];
+    let sk = SecretKey::from_slice(&priv_bytes).unwrap();
+    let recipient = (ProjectivePoint::GENERATOR * *sk.to_nonzero_scalar()).to_affine();
+    let xonly_key = xonly(&recipient);
+    let ct = encrypt(&xonly_key, b"bound", &[0x17; 44]).unwrap();
+
+    // Negating the ephemeral key leaves the ECDH x-coordinate unchanged, so
+    // only the key's commitment to the sent ephemeral encoding refuses it.
+    let mut flipped = ct.clone();
+    flipped[0] ^= 0x01;
+    assert_eq!(decrypt(&priv_bytes, &flipped), Err("decryption failed"));
+
+    // A v1-style key over the shared x alone no longer opens the ciphertext.
+    let eph = Sec1Point::from_bytes(&ct[..33]).unwrap();
+    let eph_point: AffinePoint = Option::from(AffinePoint::from_sec1_point(&eph)).unwrap();
+    let shared = shared_x(eph_point, &sk.to_nonzero_scalar());
+    let mut hasher = Blake2b256::new();
+    hasher.update(b"KaspaPortal-ECIES-v1");
+    hasher.update(&shared.0);
+    let unbound: [u8; 32] = hasher.finalize();
+    assert_eq!(
+        open(&unbound, &ct[33..45], &ct[45..]),
+        Err("decryption failed")
+    );
+    assert_eq!(decrypt(&priv_bytes, &ct).unwrap(), b"bound");
+}

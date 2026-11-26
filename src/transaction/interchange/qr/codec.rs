@@ -234,28 +234,20 @@ pub fn reset_decoder() {
     });
 }
 
-/// Returns "received/total" string, e.g. "3/6" or "0/0" if no frames yet
+/// The decoder's progress as JSON: `{"total":6,"count":3,"bits":[1,0,1,1,0,0]}`,
+/// where `bits[i]` is 1 once frame `i` has arrived. Before the first frame,
+/// `total` and `count` are 0 and `bits` is empty.
 pub fn decoder_progress() -> String {
     DECODER.with(|cell| {
         let state = cell.borrow();
         let total = state.total_frames as usize;
-        if total == 0 {
-            return "0/0".into();
-        }
-        let received = (0..total).filter(|&i| state.received[i]).count();
-        let bits: Vec<String> = (0..total)
-            .map(|i| {
-                if state.received[i] {
-                    "1".into()
-                } else {
-                    "0".into()
-                }
-            })
+        let received = state.received[..total].iter().filter(|&&bit| bit).count();
+        let bits: Vec<&str> = state.received[..total]
+            .iter()
+            .map(|&bit| if bit { "1" } else { "0" })
             .collect();
         format!(
-            "{{\"total\":{},\"count\":{},\"bits\":[{}]}}",
-            total,
-            received,
+            "{{\"total\":{total},\"count\":{received},\"bits\":[{}]}}",
             bits.join(",")
         )
     })

@@ -40,7 +40,8 @@
 //   - Knowing a child mnemonic does NOT reveal the parent or other children
 
 use super::bip32::{self, HARDENED_BIT};
-use super::hmac::{hmac_sha512, zeroize_buf};
+use super::hmac::hmac_sha512;
+use crate::primitives::bytes::zeroize_bytes;
 use crate::wallet::mnemonic::bip39;
 use crate::wallet::mnemonic::bip39::{Mnemonic12, Mnemonic24};
 
@@ -99,7 +100,7 @@ fn derive_bip85_entropy(seed: &[u8; 64], words: u32, index: u32) -> Result<[u8; 
 
     // Zeroize the private key copy
     let mut pk_copy = private_key;
-    zeroize_buf(&mut pk_copy);
+    zeroize_bytes(&mut pk_copy);
 
     Ok(entropy)
 }
@@ -120,13 +121,13 @@ pub fn derive_mnemonic_12(seed: &[u8; 64], index: u32) -> Result<Mnemonic12, Bip
     ent16.copy_from_slice(&entropy[..16]);
 
     // Zeroize full 64-byte entropy
-    zeroize_buf(&mut entropy);
+    zeroize_bytes(&mut entropy);
 
     // Generate mnemonic from entropy
     let mnemonic = bip39::mnemonic_from_entropy_12(&ent16);
 
     // Zeroize the 16-byte entropy
-    zeroize_buf(&mut ent16);
+    zeroize_bytes(&mut ent16);
 
     Ok(mnemonic)
 }
@@ -145,13 +146,13 @@ pub fn derive_mnemonic_24(seed: &[u8; 64], index: u32) -> Result<Mnemonic24, Bip
     ent32.copy_from_slice(&entropy[..32]);
 
     // Zeroize full 64-byte entropy
-    zeroize_buf(&mut entropy);
+    zeroize_bytes(&mut entropy);
 
     // Generate mnemonic from entropy
     let mnemonic = bip39::mnemonic_from_entropy_24(&ent32);
 
     // Zeroize the 32-byte entropy
-    zeroize_buf(&mut ent32);
+    zeroize_bytes(&mut ent32);
 
     Ok(mnemonic)
 }

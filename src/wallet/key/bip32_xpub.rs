@@ -5,6 +5,7 @@
 //! account key that rusty-kaspa wallets export, and a standard account-level
 //! BIP32 `xpub`. Both are decode-only: Portal exports canonical `kpub1:` text.
 
+use crate::primitives::bytes::zeroize_bytes;
 use crate::wallet::key::{
     account::{
         ACCOUNT_KEY_CHILD_INDEX, ACCOUNT_KEY_DEPTH, ACCOUNT_KEY_PAYLOAD_LEN, ACCOUNT_KEY_VERSION,
@@ -57,7 +58,7 @@ fn decode_account_key(
     version: [u8; 4],
     output: &mut [u8; ACCOUNT_KEY_PAYLOAD_LEN],
 ) -> Result<usize, Bip32XpubImportError> {
-    output.fill(0);
+    zeroize_bytes(output);
     let mut decoded = [0u8; MAX_BASE58_BYTES];
     let length = base58check_decode(encoded, &mut decoded)?;
     let result = match decoded.get(..length) {
@@ -70,7 +71,7 @@ fn decode_account_key(
         }
         _ => Err(Bip32XpubImportError::InvalidPayload),
     };
-    decoded.fill(0);
+    zeroize_bytes(&mut decoded);
     result
 }
 

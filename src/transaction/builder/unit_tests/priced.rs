@@ -401,3 +401,19 @@ fn a_payload_send_adds_an_input_instead_of_paying_tiny_change_storage_mass() {
         plan.fee()
     );
 }
+
+#[test]
+fn a_node_feerate_above_the_ceiling_is_refused_and_a_missing_one_uses_the_default() {
+    use crate::transaction::builder::standard::{
+        bounded_planner_fee_rate, MAXIMUM_PLANNER_FEE_RATE,
+    };
+    assert_eq!(bounded_planner_fee_rate(None), Ok(110));
+    assert_eq!(bounded_planner_fee_rate(Some(1)), Ok(1));
+    assert_eq!(
+        bounded_planner_fee_rate(Some(MAXIMUM_PLANNER_FEE_RATE)),
+        Ok(MAXIMUM_PLANNER_FEE_RATE)
+    );
+    let refused = bounded_planner_fee_rate(Some(MAXIMUM_PLANNER_FEE_RATE + 1))
+        .expect_err("an inflated node feerate is refused");
+    assert!(refused.contains("exceeds"), "{refused}");
+}

@@ -1,9 +1,9 @@
 use super::*;
+#[cfg(test)]
+use crate::primitives::bytes::zeroize_bytes;
 use crate::self_test::bip32::run_bip32_tests;
 #[cfg(test)]
 use crate::wallet::derivation::bip32::Bip32Error;
-#[cfg(test)]
-use crate::wallet::derivation::hmac::zeroize_buf;
 
 // Tests con vectores BIP32 conocidos
 // ═══════════════════════════════════════════════════════════════════════
@@ -82,7 +82,7 @@ fn hmac_known_answers_cover_key_block_boundary_and_zeroization() {
     );
 
     let mut secret = [0x5au8; 65];
-    zeroize_buf(&mut secret);
+    zeroize_bytes(&mut secret);
     assert_eq!(secret, [0u8; 65]);
 }
 

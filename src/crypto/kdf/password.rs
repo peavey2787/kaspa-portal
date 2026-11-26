@@ -10,8 +10,8 @@ use zeroize::Zeroize;
 
 pub const KDF_ID_ARGON2ID: u8 = 2;
 pub const ARGON2_VERSION_13: u8 = 0x13;
-pub const PROFILE_VERSION_1: u8 = 1;
 pub const PROFILE_VERSION_2: u8 = 2;
+pub const PROFILE_VERSION_3: u8 = 3;
 pub const SALT_SIZE: usize = 16;
 pub const KEY_SIZE: usize = 32;
 pub const MAX_PASSWORD_SIZE: usize = 128;
@@ -24,16 +24,19 @@ pub type PasswordKdfBlock = Block;
 pub const WORKSPACE_BLOCK_BYTES: usize = core::mem::size_of::<PasswordKdfBlock>();
 pub const WORKSPACE_BLOCK_ALIGN: usize = core::mem::align_of::<PasswordKdfBlock>();
 
-// Fixed v1 policy. Runtime allocation failure never downgrades these parameters.
-// 6 MiB fits an embedded signer whose 8 MiB PSRAM is also its heap: an 8 MiB
-// workspace could never be allocated once the application held any memory.
-pub const V1_MEMORY_KIB: u32 = 6_144;
-pub const V1_TIME_COST: u32 = 3;
-pub const V1_PARALLELISM: u32 = 1;
+// Fixed v3 embedded policy. Runtime allocation failure never downgrades these
+// parameters. 6 MiB fits an embedded signer whose 8 MiB PSRAM is also its heap:
+// an 8 MiB workspace could never be allocated once the application held any
+// memory. Six passes keep the memory-time product (36 MiB-passes) at or above
+// OWASP's smallest-memory Argon2id configuration (7 MiB, five passes).
+pub const V3_MEMORY_KIB: u32 = 6_144;
+pub const V3_TIME_COST: u32 = 6;
+pub const V3_PARALLELISM: u32 = 1;
 
-// Fixed v2 host policy: the v1 shape with 64 MiB, for browsers, desktops and
+// Fixed v2 host policy: 64 MiB and three passes, for browsers, desktops and
 // phones whose ciphertext never has to open on an embedded signer.
 pub const V2_MEMORY_KIB: u32 = 65_536;
+pub const V2_TIME_COST: u32 = 3;
 
 const EFFECTIVE_SALT_DOMAIN: &[u8] = b"KaspaPortal/Argon2id/effective-salt/v1";
 
@@ -66,14 +69,14 @@ pub struct PasswordKdfParams {
 }
 
 impl PasswordKdfParams {
-    /// The v1 profile every embedded signer can derive (6 MiB).
+    /// The v3 profile every embedded signer can derive (6 MiB, six passes).
     pub const fn current() -> Self {
         Self {
-            profile_version: PROFILE_VERSION_1,
+            profile_version: PROFILE_VERSION_3,
             argon_version: ARGON2_VERSION_13,
-            m_cost_kib: V1_MEMORY_KIB,
-            t_cost: V1_TIME_COST,
-            p_cost: V1_PARALLELISM,
+            m_cost_kib: V3_MEMORY_KIB,
+            t_cost: V3_TIME_COST,
+            p_cost: V3_PARALLELISM,
         }
     }
 
@@ -82,6 +85,7 @@ impl PasswordKdfParams {
         Self {
             profile_version: PROFILE_VERSION_2,
             m_cost_kib: V2_MEMORY_KIB,
+            t_cost: V2_TIME_COST,
             ..Self::current()
         }
     }
@@ -98,8 +102,8 @@ impl PasswordKdfParams {
     /// version names the single profile the remaining fields must then match.
     pub const fn is_supported(self) -> bool {
         match self.profile_version {
-            PROFILE_VERSION_1 => self.is_current(),
             PROFILE_VERSION_2 => self.is_host(),
+            PROFILE_VERSION_3 => self.is_current(),
             _ => false,
         }
     }
@@ -112,13 +116,6 @@ impl PasswordKdfParams {
             & (self.m_cost_kib == profile.m_cost_kib)
             & (self.t_cost == profile.t_cost)
             & (self.p_cost == profile.p_cost)
-    }
-
-    pub const fn meets_v1_minimum(self) -> bool {
-        (self.argon_version == ARGON2_VERSION_13)
-            & (self.m_cost_kib >= V1_MEMORY_KIB)
-            & (self.t_cost >= V1_TIME_COST)
-            & (self.p_cost >= V1_PARALLELISM)
     }
 }
 
@@ -179,7 +176,7 @@ pub fn derive_key_32(
 
 /// Derive exactly 32 bytes using explicit authenticated parameters.
 ///
-/// Readers accept only the fixed v1 and v2 profiles. This prevents an
+/// Readers accept only the fixed v2 and v3 profiles. This prevents an
 /// attacker from lowering authenticated parameters and avoids accepting an
 /// unrecognized future parameter profile as if it were supported.
 pub fn derive_key_32_with_params(
@@ -247,7 +244,7 @@ fn validate_benchmark_password(password: &[u8]) -> Result<(), PasswordKdfError> 
 
 #[cfg(any(test, feature = "kdf-benchmark"))]
 fn validate_benchmark_identity(parameters: PasswordKdfParams) -> Result<(), PasswordKdfError> {
-    let supported = (parameters.profile_version == PROFILE_VERSION_1)
+    let supported = (parameters.profile_version == PROFILE_VERSION_3)
         & (parameters.argon_version == ARGON2_VERSION_13);
     if !supported {
         return Err(PasswordKdfError::UnsupportedParameters);

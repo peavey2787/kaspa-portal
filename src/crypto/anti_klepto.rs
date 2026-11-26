@@ -18,6 +18,7 @@ use super::schnorr::{SchnorrError, SchnorrSignature};
 
 pub const SESSION_ID_LEN: usize = 16;
 const HOST_SCALAR_DOMAIN: &[u8] = b"KaspaPortal/anti-klepto/host-scalar/v1";
+const SESSION_ENTROPY_DOMAIN: &[u8] = b"KaspaPortal/anti-klepto/session-entropy/v1";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AntiKleptoError {
@@ -38,6 +39,24 @@ pub fn provisional_nonce_point(signature: &SchnorrSignature) -> [u8; 33] {
     point[0] = 0x02;
     point[1..].copy_from_slice(signature.r_bytes());
     point
+}
+
+/// The signing entropy for a provisional nonce: the device's random sample
+/// bound to the host's full commitment.
+///
+/// Every provisional signer (transaction, covenant and private-swap adaptor)
+/// takes its entropy from here. A nonce can then only repeat for one message
+/// under one host commitment, and a commitment opens to exactly one host
+/// secret, so a repeated device sample can never yield two finalizations of
+/// one nonce, which would reveal the key. The caller zeroizes the result
+/// after signing.
+#[must_use]
+pub fn session_signing_entropy(device_entropy: &[u8; 32], host_commitment: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(SESSION_ENTROPY_DOMAIN);
+    hasher.update(device_entropy);
+    hasher.update(host_commitment);
+    hasher.finalize().into()
 }
 
 /// Domain-separated host contribution material shared by transaction and covenant flows.
