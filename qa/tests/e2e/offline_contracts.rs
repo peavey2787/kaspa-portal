@@ -23,7 +23,6 @@ fn rust_offline_contracts() {
     let commit_reveal = contract.commit_reveal();
     let crowdfund = contract.crowdfund();
     let merkle = contract.merkle();
-    let oracle = contract.oracle();
     let sequence = contract.sequence_commit();
     let shipping = contract.shipping_escrow();
     let vault = contract.vault();
@@ -113,15 +112,6 @@ fn rust_offline_contracts() {
     let proof = merkle.proof(&leaves, 1);
     assert_ne!(root, [0u8; 32]);
     assert!(!proof.is_empty());
-
-    let heartbeat = oracle.heartbeat_script();
-    let heartbeat_sig = oracle.heartbeat_sig_script(&heartbeat);
-    let consumer_sig = oracle.consumer_sig_script(&heartbeat);
-    assert!(!heartbeat.is_empty());
-    assert!(!heartbeat_sig.is_empty());
-    assert!(!consumer_sig.is_empty());
-    // Both keyless single-path spends push only the revealed redeem script.
-    assert_eq!(heartbeat_sig, consumer_sig);
 
     let stealth_proof = sequence.stealth_proof(&owner, 0x5a);
     assert_eq!(stealth_proof.payload[0], 1);

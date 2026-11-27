@@ -288,9 +288,6 @@ fn main() {
     let leaves = vec![b"alpha".to_vec(), b"beta".to_vec(), b"gamma".to_vec()];
     let merkle_root = contract.merkle().root(&leaves);
     let merkle_proof = contract.merkle().proof(&leaves, 1);
-    let heartbeat = contract.oracle().heartbeat_script();
-    let heartbeat_sig = contract.oracle().heartbeat_sig_script(&heartbeat);
-    let consumer_sig = contract.oracle().consumer_sig_script(&heartbeat);
     let sequence = contract.sequence_commit().stealth_proof(&owner, 0x5a);
     let shipping = contract
         .shipping_escrow()
@@ -468,9 +465,6 @@ fn main() {
             "merkleLeaves": leaves.iter().map(hex::encode).collect::<Vec<_>>(),
             "merkleRoot": hex::encode(merkle_root),
             "merkleProof": merkle_proof.iter().map(|(hash, direction)| json!({"hash":hex::encode(hash),"direction":direction})).collect::<Vec<_>>(),
-            "heartbeat": hex::encode(&heartbeat),
-            "heartbeatSig": hex::encode(heartbeat_sig),
-            "consumerSig": hex::encode(consumer_sig),
             "sequenceProof": {"subnetworkId": sequence.subnetwork_id_hex, "gas":sequence.gas.to_string(), "transactionVersion":sequence.transaction_version, "payload":hex::encode(sequence.payload)},
             "shipping": hex::encode(shipping),
             "taggedVault": hex::encode(&tagged),

@@ -132,9 +132,6 @@ pub fn run(iteration: usize) -> Result<(), String> {
     let leaves = vec![b"alpha".to_vec(), b"beta".to_vec(), b"gamma".to_vec()];
     let _ = contract.merkle().root(&leaves);
     let _ = contract.merkle().proof(&leaves, 1);
-    let heartbeat = contract.oracle().heartbeat_script();
-    let _ = contract.oracle().heartbeat_sig_script(&heartbeat);
-    let _ = contract.oracle().consumer_sig_script(&heartbeat);
     let _ = contract.sequence_commit().stealth_proof(&owner, 0x5a);
     let _ = contract
         .shipping_escrow()

@@ -27,9 +27,6 @@ export async function wasm_offline_contracts(page, fixture, covenantNetwork) {
     const crowdfundScript = contract.crowdfundRedeemScript(c.owner, '100000000', '654321', c.verifyingKeyHash, c.organizerSpk, '74'.repeat(8));
     const merkleRoot = contract.merkleRoot(JSON.stringify(c.merkleLeaves));
     const merkleProof = JSON.parse(contract.merkleProof(JSON.stringify(c.merkleLeaves), 1));
-    const heartbeat = contract.oracleHeartbeatScript();
-    const heartbeatSig = contract.oracleHeartbeatSigScript(heartbeat);
-    const consumerSig = contract.oracleConsumerSigScript(heartbeat);
     const sequenceProof = JSON.parse(contract.sequenceCommitStealthProof(c.owner, 0x5a));
     const shipping = contract.shippingEscrow(JSON.stringify({
       sellerPubkey: c.owner,
@@ -63,7 +60,6 @@ export async function wasm_offline_contracts(page, fixture, covenantNetwork) {
       savings: Array.from(savings), payjoin: Array.from(payjoin), commitReveal: Array.from(commitReveal),
       dmsAddress, csv, cltvPrivate, cltvPiggy, cltvSavings, cltvPayjoin, cltvCommit, noCltv, noCsv,
       campaignId, crowdfundScript: Array.from(crowdfundScript), merkleRoot, merkleProof,
-      heartbeat: Array.from(heartbeat), heartbeatSig: Array.from(heartbeatSig), consumerSig: Array.from(consumerSig),
       sequenceProof, shipping: Array.from(shipping), taggedVault: Array.from(taggedVault), splitVault: Array.from(splitVault),
       covenantId, forgedGenesisRefused, proofTotal: proof.totalSompi, zkValid,
     };
@@ -88,9 +84,6 @@ export async function wasm_offline_contracts(page, fixture, covenantNetwork) {
   expect(hex(result.crowdfundScript)).toBe(fixture.contract.crowdfundScript);
   expect(result.merkleRoot).toBe(fixture.contract.merkleRoot);
   expect(result.merkleProof).toEqual(fixture.contract.merkleProof);
-  expect(hex(result.heartbeat)).toBe(fixture.contract.heartbeat);
-  expect(hex(result.heartbeatSig)).toBe(fixture.contract.heartbeatSig);
-  expect(hex(result.consumerSig)).toBe(fixture.contract.consumerSig);
   expect(result.sequenceProof).toEqual(fixture.contract.sequenceProof);
   expect(hex(result.shipping)).toBe(fixture.contract.shipping);
   expect(hex(result.taggedVault)).toBe(fixture.contract.taggedVault);

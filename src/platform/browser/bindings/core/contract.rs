@@ -212,21 +212,6 @@ impl WasmContract {
         serde_json::to_string(&proof).map_err(json_error)
     }
 
-    #[wasm_bindgen(js_name = oracleHeartbeatScript)]
-    pub fn oracle_heartbeat_script(&self) -> Vec<u8> {
-        self.inner.oracle().heartbeat_script()
-    }
-
-    #[wasm_bindgen(js_name = oracleHeartbeatSigScript)]
-    pub fn oracle_heartbeat_sig_script(&self, redeem: &[u8]) -> Vec<u8> {
-        self.inner.oracle().heartbeat_sig_script(redeem)
-    }
-
-    #[wasm_bindgen(js_name = oracleConsumerSigScript)]
-    pub fn oracle_consumer_sig_script(&self, redeem: &[u8]) -> Vec<u8> {
-        self.inner.oracle().consumer_sig_script(redeem)
-    }
-
     #[wasm_bindgen(js_name = sequenceCommitStealthProof)]
     pub fn sequence_commit_stealth_proof(
         &self,

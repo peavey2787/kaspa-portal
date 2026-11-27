@@ -1,7 +1,6 @@
 use crate::{
     contract::{
-        commit_reveal, covenant, crowdfund, merkle, oracle, script, seq_commit, shipping_escrow,
-        vault, zk,
+        commit_reveal, covenant, crowdfund, merkle, script, seq_commit, shipping_escrow, vault, zk,
     },
     error::{Error, Result},
 };
@@ -23,8 +22,6 @@ pub struct CommitRevealApi;
 pub struct CrowdfundApi;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MerkleApi;
-#[derive(Clone, Copy, Debug, Default)]
-pub struct OracleApi;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SequenceCommitApi;
 #[derive(Clone, Copy, Debug, Default)]
@@ -52,9 +49,6 @@ impl ContractApi {
     }
     pub fn merkle(&self) -> MerkleApi {
         MerkleApi
-    }
-    pub fn oracle(&self) -> OracleApi {
-        OracleApi
     }
     pub fn sequence_commit(&self) -> SequenceCommitApi {
         SequenceCommitApi
@@ -190,18 +184,6 @@ impl MerkleApi {
     }
     pub fn proof(&self, leaves: &[Vec<u8>], leaf_index: usize) -> Vec<([u8; 32], u8)> {
         merkle::generate_merkle_proof(leaves, leaf_index)
-    }
-}
-
-impl OracleApi {
-    pub fn heartbeat_script(&self) -> Vec<u8> {
-        oracle::build_oracle_mb_heartbeat_script()
-    }
-    pub fn heartbeat_sig_script(&self, redeem: &[u8]) -> Vec<u8> {
-        oracle::build_oracle_mb_heartbeat_sig_script(redeem)
-    }
-    pub fn consumer_sig_script(&self, redeem: &[u8]) -> Vec<u8> {
-        oracle::build_oracle_mb_consumer_sig_script(redeem)
     }
 }
 

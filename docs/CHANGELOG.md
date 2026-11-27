@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Removed (breaking): the Oracle Model B scripts, `ContractApi::oracle()` and
+`OracleApi`, and the browser `oracleHeartbeatScript`,
+`oracleHeartbeatSigScript` and `oracleConsumerSigScript` bindings. Model B
+needed the RISC Zero routes removed earlier, so nothing could spend these
+scripts, and KasKold, their only consumer, has dropped the feature. The
+signed Oracle v1 covenant is unchanged.
+
 Audit remediation. The first two items need signer support; KasKold adopts
 both.
 

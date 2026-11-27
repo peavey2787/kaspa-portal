@@ -47,7 +47,6 @@ RUST_TYPES = {
     "CommitRevealApi",
     "CrowdfundApi",
     "MerkleApi",
-    "OracleApi",
     "SequenceCommitApi",
     "ShippingEscrowApi",
     "VaultApi",

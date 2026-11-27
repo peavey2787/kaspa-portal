@@ -999,19 +999,6 @@ wasm_e2e = "wasm_offline_contracts"
 note = "Rust sub-facades are flattened into KaspaContract in the browser API."
 
 [[capability]]
-id = "contract.surface.oracle"
-domain = "contract"
-rust_symbol = "ContractApi::oracle"
-wasm_symbols = ["WasmKaspaPortal::contract"]
-execution = "offline"
-funds_required = false
-resource_profile = "standard"
-e2e_status = "covered"
-rust_e2e = "rust_offline_contracts"
-wasm_e2e = "wasm_offline_contracts"
-note = "Rust sub-facades are flattened into KaspaContract in the browser API."
-
-[[capability]]
 id = "contract.surface.sequence_commit"
 domain = "contract"
 rust_symbol = "ContractApi::sequence_commit"
@@ -1212,42 +1199,6 @@ id = "contract.merkle.proof"
 domain = "contract"
 rust_symbol = "MerkleApi::proof"
 wasm_symbols = ["WasmContract::merkle_proof"]
-execution = "offline"
-funds_required = false
-resource_profile = "standard"
-e2e_status = "covered"
-rust_e2e = "rust_offline_contracts"
-wasm_e2e = "wasm_offline_contracts"
-
-[[capability]]
-id = "contract.oracle.heartbeat_script"
-domain = "contract"
-rust_symbol = "OracleApi::heartbeat_script"
-wasm_symbols = ["WasmContract::oracle_heartbeat_script"]
-execution = "offline"
-funds_required = false
-resource_profile = "standard"
-e2e_status = "covered"
-rust_e2e = "rust_offline_contracts"
-wasm_e2e = "wasm_offline_contracts"
-
-[[capability]]
-id = "contract.oracle.heartbeat_sig_script"
-domain = "contract"
-rust_symbol = "OracleApi::heartbeat_sig_script"
-wasm_symbols = ["WasmContract::oracle_heartbeat_sig_script"]
-execution = "offline"
-funds_required = false
-resource_profile = "standard"
-e2e_status = "covered"
-rust_e2e = "rust_offline_contracts"
-wasm_e2e = "wasm_offline_contracts"
-
-[[capability]]
-id = "contract.oracle.consumer_sig_script"
-domain = "contract"
-rust_symbol = "OracleApi::consumer_sig_script"
-wasm_symbols = ["WasmContract::oracle_consumer_sig_script"]
 execution = "offline"
 funds_required = false
 resource_profile = "standard"

@@ -7,7 +7,6 @@ pub mod covenant;
 pub mod crowdfund;
 pub mod krc20;
 pub mod merkle;
-pub mod oracle;
 pub mod script;
 pub mod seq_commit;
 pub mod shipping_escrow;

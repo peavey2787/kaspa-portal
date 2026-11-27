@@ -228,7 +228,6 @@ When a computed fee makes the would-be change output dust, Portal omits that cha
 | `commit_reveal` | none | `CommitRevealApi` |
 | `crowdfund` | none | `CrowdfundApi` |
 | `merkle` | none | `MerkleApi` |
-| `oracle` | none | `OracleApi` |
 | `sequence_commit` | none | `SequenceCommitApi` |
 | `shipping_escrow` | none | `ShippingEscrowApi` |
 | `vault` | none | `VaultApi` |
@@ -264,9 +263,6 @@ When a computed fee makes the would-be change output dust, Portal omits that cha
 | `CrowdfundApi::redeem_script` | `request: CrowdfundScript<'_>` | `Result<Vec<u8>>` |
 | `MerkleApi::root` | `leaves: &[Vec<u8>]` | `[u8; 32]` |
 | `MerkleApi::proof` | `leaves: &[Vec<u8>]`, `leaf_index: usize` | `Vec<([u8; 32], u8)>` |
-| `OracleApi::heartbeat_script` | none | `Vec<u8>` |
-| `OracleApi::heartbeat_sig_script` | `redeem: &[u8]` | `Vec<u8>` |
-| `OracleApi::consumer_sig_script` | `redeem: &[u8]` | `Vec<u8>` |
 | `SequenceCommitApi::stealth_proof` | `ephemeral_public_key: &[u8; 32]`, `view_tag: u8` | `SequenceCommitProof` |
 | `ShippingEscrowApi::build` | `request: ShippingEscrowScriptRequest<'_>` | `Result<Vec<u8>>` |
 | `VaultApi::tagged` | `owner: &[u8; 32]` | `Vec<u8>` |
@@ -532,9 +528,6 @@ All Rust contract sub-facades are flattened into this browser class.
 | `crowdfundRedeemScript(...)` | contributor key, goal/locktime decimals, verifying-key hash, organizer script, 8-byte salt | redeem-script bytes |
 | `merkleRoot(leavesJson)` | JSON array of hex leaves | root hex |
 | `merkleProof(leavesJson, leafIndex)` | JSON array of hex leaves, `u32` index | proof JSON |
-| `oracleHeartbeatScript()` | none | script bytes |
-| `oracleHeartbeatSigScript(redeem)` | redeem bytes | signature-script bytes |
-| `oracleConsumerSigScript(redeem)` | redeem bytes | signature-script bytes |
 | `sequenceCommitStealthProof(ephemeralPublicKeyHex, viewTag)` | 32-byte key, `u8` tag | proof/lane JSON |
 | `shippingEscrow(requestJson)` | JSON containing seller/deliverer/buyer/arbiter keys, amount/fee/deadline decimal strings, and 8-byte salt | script bytes |
 | `taggedVault(ownerHex)` | 32-byte key | script bytes |
