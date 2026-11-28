@@ -2,7 +2,7 @@ use alloc::{format, string::ToString, vec, vec::Vec};
 
 use crate::transaction::interchange::pskt::shared::PsktParsed;
 
-use crate::transaction::model::{Transaction, MAX_REDEEM_SIZE};
+use crate::transaction::model::{Transaction, MAX_REDEEM_SIZE, MAX_SOMPI};
 
 use super::super::{
     hex_decode_strict, parse_pskt, parse_u64_num, PskError, PSKB_MAGIC, PSKT_MAGIC,
@@ -52,8 +52,8 @@ fn zero_count_transaction_uses_the_explicit_empty_array_grammar() {
 }
 
 #[test]
-fn pskt_parser_rejects_aggregate_monetary_overflow_and_accepts_exact_u64_max() {
-    let max = u64::MAX;
+fn pskt_parser_rejects_amounts_above_max_sompi_and_accepts_exactly_max_sompi() {
+    let max = MAX_SOMPI;
     let input_overflow = format!(
         "{{\"global\":{{\"version\":0,\"txVersion\":1,\"inputCount\":2,\"outputCount\":1}},\"inputs\":[{{\"utxoEntry\":{{\"amount\":\"{max}\",\"scriptPublicKey\":\"0000\"}},\"previousOutpoint\":{{\"transactionId\":\"{TXID_ZERO}\",\"index\":0}},\"sighashType\":1}},{{\"utxoEntry\":{{\"amount\":1,\"scriptPublicKey\":\"0000\"}},\"previousOutpoint\":{{\"transactionId\":\"{TXID_ZERO}\",\"index\":1}},\"sighashType\":1}}],\"outputs\":[{{\"amount\":\"{max}\",\"scriptPublicKey\":\"0000\"}}]}}"
     );

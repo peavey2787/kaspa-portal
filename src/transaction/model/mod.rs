@@ -36,7 +36,8 @@ pub use annotations::{Covenant, CovenantExecution, Derivation, Ms45Derivation};
 pub use constants::{
     Hash256, SubnetworkId, TransactionLimits, DEFAULT_INPUT_CAPACITY, MAX_INPUTS,
     MAX_MULTISIG_KEYS, MAX_MULTISIG_WALLETS, MAX_OUTPUTS, MAX_PAYLOAD_SIZE, MAX_REDEEM_SIZE,
-    MAX_SCRIPT_SIZE, MAX_SIGS_PER_INPUT, REDEEM_POOL_SIZE, SUBNETWORK_ID_NATIVE,
+    MAX_SCRIPT_SIZE, MAX_SIGS_PER_INPUT, MAX_SOMPI, REDEEM_POOL_SIZE, SOMPI_PER_KAS,
+    SUBNETWORK_ID_NATIVE,
 };
 pub use input::{Outpoint, TransactionInput};
 pub use multisig::{

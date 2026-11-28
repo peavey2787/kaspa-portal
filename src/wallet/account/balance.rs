@@ -54,7 +54,7 @@ pub fn summarize_balance(wallet: &WalletData, utxos: &[UtxoEntry]) -> Result<Bal
 
     Ok(BalanceInfo {
         total_sompi,
-        total_kas: total_sompi as f64 / 100_000_000.0,
+        total_kas: total_sompi as f64 / crate::primitives::limits::SOMPI_PER_KAS as f64,
         utxo_count: utxos.len(),
         funded_addresses: funded_scripts.len(),
         funded_receive_indices,

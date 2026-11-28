@@ -122,7 +122,7 @@ fn mnemonic_json(indices: &[u16]) -> String {
 }
 
 fn kas_display(sompi: u64) -> String {
-    let whole = sompi / 100_000_000;
-    let fractional = sompi % 100_000_000;
+    let whole = sompi / crate::primitives::limits::SOMPI_PER_KAS;
+    let fractional = sompi % crate::primitives::limits::SOMPI_PER_KAS;
     format!("{whole}.{fractional:08}")
 }

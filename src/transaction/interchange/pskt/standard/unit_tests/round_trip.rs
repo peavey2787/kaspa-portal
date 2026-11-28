@@ -2,7 +2,7 @@ use alloc::{format, vec, vec::Vec};
 
 use crate::transaction::interchange::pskt::shared::{PsktParsed, TxInputFormat};
 
-use crate::transaction::model::{IncomingPartialSig, Transaction};
+use crate::transaction::model::{IncomingPartialSig, Transaction, MAX_SOMPI};
 
 use super::super::{
     parse_pskt, serialize_pskt, serialize_pskt_vec, PskError, PSKB_MAGIC, PSKT_MAGIC,
@@ -40,9 +40,9 @@ fn serializer_rejects_invalid_aggregate_monetary_shapes_before_emitting_wire() {
     let mut input_overflow = Transaction::try_new().expect("transaction test allocation");
     input_overflow.num_inputs = 2;
     input_overflow.num_outputs = 1;
-    input_overflow.inputs[0].utxo_entry.amount = u64::MAX;
+    input_overflow.inputs[0].utxo_entry.amount = MAX_SOMPI;
     input_overflow.inputs[1].utxo_entry.amount = 1;
-    input_overflow.outputs[0].value = u64::MAX;
+    input_overflow.outputs[0].value = MAX_SOMPI;
     assert_eq!(
         serialize_pskt(
             &input_overflow,
@@ -57,8 +57,8 @@ fn serializer_rejects_invalid_aggregate_monetary_shapes_before_emitting_wire() {
     let mut output_overflow = Transaction::try_new().expect("transaction test allocation");
     output_overflow.num_inputs = 1;
     output_overflow.num_outputs = 2;
-    output_overflow.inputs[0].utxo_entry.amount = u64::MAX;
-    output_overflow.outputs[0].value = u64::MAX;
+    output_overflow.inputs[0].utxo_entry.amount = MAX_SOMPI;
+    output_overflow.outputs[0].value = MAX_SOMPI;
     output_overflow.outputs[1].value = 1;
     assert_eq!(
         serialize_pskt(

@@ -13,6 +13,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+pub use crate::primitives::limits::{MAX_SOMPI, SOMPI_PER_KAS};
+
 /// Initial input allocation used for ordinary transactions. This is a capacity
 /// hint; the ceiling is the transaction's [`TransactionLimits::max_inputs`].
 pub const DEFAULT_INPUT_CAPACITY: usize = 8;

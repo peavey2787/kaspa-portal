@@ -9,6 +9,15 @@ needed the RISC Zero routes removed earlier, so nothing could spend these
 scripts, and KasKold, their only consumer, has dropped the feature. The
 signed Oracle v1 covenant is unchanged.
 
+`Transaction::checked_amounts` refuses an input or output total above
+`MAX_SOMPI`, Kaspa's 29 billion KAS supply, with `InputTotalOverflow` or
+`OutputTotalOverflow`. Before, it refused only a total past `u64::MAX`, so a
+signer could show and sign amounts that consensus rejects. KSPT, PSKT and PSKB
+parsing and serialization go through it. New constants
+`primitives::limits::MAX_SOMPI` and `SOMPI_PER_KAS`, also exported from
+`transaction::model`; `SOMPI_PER_KAS` replaces the literal sompi-per-KAS
+divisor in amount formatting and balances.
+
 Audit remediation. The first two items need signer support; KasKold adopts
 both.
 

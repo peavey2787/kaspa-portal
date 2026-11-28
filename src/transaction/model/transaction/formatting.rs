@@ -1,13 +1,14 @@
 //! Human-readable transaction amount formatting.
 
 use super::Transaction;
+use crate::transaction::model::SOMPI_PER_KAS;
 
 impl Transaction {
     /// Format a sompi value as KAS (no-alloc, returns in buffer)
     /// Example: 123_456_789 sompi -> "1.23456789"
     pub fn format_kas(sompi: u64, buf: &mut [u8]) -> usize {
-        let kas = sompi / 100_000_000;
-        let frac = sompi % 100_000_000;
+        let kas = sompi / SOMPI_PER_KAS;
+        let frac = sompi % SOMPI_PER_KAS;
         let mut pos = 0;
 
         // Integer part

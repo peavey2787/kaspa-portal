@@ -1,4 +1,6 @@
-use crate::transaction::model::{Transaction, MAX_OUTPUTS, MAX_PAYLOAD_SIZE, MAX_SCRIPT_SIZE};
+use crate::transaction::model::{
+    Transaction, MAX_OUTPUTS, MAX_PAYLOAD_SIZE, MAX_SCRIPT_SIZE, MAX_SOMPI,
+};
 use alloc::{vec, vec::Vec};
 
 use super::super::{
@@ -268,14 +270,14 @@ const V1_UNSIGNED_FIXTURE_INPUT_RECORD_LEN: usize =
 const V1_FIXTURE_OUTPUT_RECORD_LEN: usize = 8 + 2 + 1 + FIXTURE_INPUT_SPK_LEN;
 
 #[test]
-fn compact_parser_rejects_monetary_overflow_and_accepts_exact_u64_max_boundary() {
+fn compact_parser_rejects_amounts_above_max_sompi_and_accepts_exactly_max_sompi() {
     let mut exact_max = transaction();
     exact_max.ensure_input_slots(2).expect("second input slot");
     exact_max.inputs[1] = exact_max.inputs[0].clone();
     exact_max.num_inputs = 2;
-    exact_max.inputs[0].utxo_entry.amount = u64::MAX;
+    exact_max.inputs[0].utxo_entry.amount = MAX_SOMPI;
     exact_max.inputs[1].utxo_entry.amount = 0;
-    exact_max.outputs[0].value = u64::MAX;
+    exact_max.outputs[0].value = MAX_SOMPI;
 
     let mut wire = vec![0u8; 4096];
     let len = serialize_compact_kspt(&exact_max, &mut wire).expect("serialize exact max boundary");
@@ -286,7 +288,7 @@ fn compact_parser_rejects_monetary_overflow_and_accepts_exact_u64_max_boundary()
             .checked_amounts()
             .expect("exact max totals")
             .input_total,
-        u64::MAX
+        MAX_SOMPI
     );
     assert_eq!(parsed.checked_amounts().expect("exact max totals").fee, 0);
 
@@ -302,8 +304,8 @@ fn compact_parser_rejects_monetary_overflow_and_accepts_exact_u64_max_boundary()
 
     let mut output_overflow = transaction();
     output_overflow.num_outputs = 2;
-    output_overflow.inputs[0].utxo_entry.amount = u64::MAX;
-    output_overflow.outputs[0].value = u64::MAX;
+    output_overflow.inputs[0].utxo_entry.amount = MAX_SOMPI;
+    output_overflow.outputs[0].value = MAX_SOMPI;
     output_overflow.outputs[1] = output_overflow.outputs[0].clone();
     output_overflow.outputs[1].value = 0;
     let output_len = serialize_compact_kspt(&output_overflow, &mut wire)

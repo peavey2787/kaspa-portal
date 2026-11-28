@@ -36,9 +36,9 @@ fn monetary_totals_reject_overflow_and_outputs_exceeding_inputs_at_exact_boundar
     let mut input_overflow = Transaction::try_new().expect("transaction storage");
     input_overflow.num_inputs = 2;
     input_overflow.num_outputs = 1;
-    input_overflow.inputs[0].utxo_entry.amount = u64::MAX;
+    input_overflow.inputs[0].utxo_entry.amount = MAX_SOMPI;
     input_overflow.inputs[1].utxo_entry.amount = 1;
-    input_overflow.outputs[0].value = u64::MAX;
+    input_overflow.outputs[0].value = MAX_SOMPI;
     assert_eq!(
         input_overflow.checked_amounts(),
         Err(TransactionAmountError::InputTotalOverflow)
@@ -47,8 +47,8 @@ fn monetary_totals_reject_overflow_and_outputs_exceeding_inputs_at_exact_boundar
     let mut output_overflow = Transaction::try_new().expect("transaction storage");
     output_overflow.num_inputs = 1;
     output_overflow.num_outputs = 2;
-    output_overflow.inputs[0].utxo_entry.amount = u64::MAX;
-    output_overflow.outputs[0].value = u64::MAX;
+    output_overflow.inputs[0].utxo_entry.amount = MAX_SOMPI;
+    output_overflow.outputs[0].value = MAX_SOMPI;
     output_overflow.outputs[1].value = 1;
     assert_eq!(
         output_overflow.checked_amounts(),
@@ -68,21 +68,51 @@ fn monetary_totals_reject_overflow_and_outputs_exceeding_inputs_at_exact_boundar
     let mut exact_max = Transaction::try_new().expect("transaction storage");
     exact_max.num_inputs = 2;
     exact_max.num_outputs = 2;
-    exact_max.inputs[0].utxo_entry.amount = u64::MAX - 1;
+    exact_max.inputs[0].utxo_entry.amount = MAX_SOMPI - 1;
     exact_max.inputs[1].utxo_entry.amount = 1;
-    exact_max.outputs[0].value = u64::MAX - 1;
+    exact_max.outputs[0].value = MAX_SOMPI - 1;
     exact_max.outputs[1].value = 1;
     assert_eq!(
         exact_max.checked_amounts(),
         Ok(TransactionAmounts {
-            input_total: u64::MAX,
-            output_total: u64::MAX,
+            input_total: MAX_SOMPI,
+            output_total: MAX_SOMPI,
             fee: 0,
         })
     );
-    assert_eq!(exact_max.total_input_value(), Ok(u64::MAX));
-    assert_eq!(exact_max.total_output_value(), Ok(u64::MAX));
+    assert_eq!(exact_max.total_input_value(), Ok(MAX_SOMPI));
+    assert_eq!(exact_max.total_output_value(), Ok(MAX_SOMPI));
     assert_eq!(exact_max.fee(), Ok(0));
+}
+
+#[test]
+fn a_single_amount_above_the_supply_or_a_u64_wrap_is_refused() {
+    assert_eq!(MAX_SOMPI, 2_900_000_000_000_000_000);
+    assert_eq!(MAX_SOMPI / SOMPI_PER_KAS, 29_000_000_000);
+
+    let mut one_input = Transaction::try_new().expect("transaction storage");
+    one_input.num_inputs = 1;
+    one_input.num_outputs = 1;
+    one_input.inputs[0].utxo_entry.amount = MAX_SOMPI + 1;
+    assert_eq!(
+        one_input.checked_amounts(),
+        Err(TransactionAmountError::InputTotalOverflow)
+    );
+
+    one_input.inputs[0].utxo_entry.amount = MAX_SOMPI;
+    one_input.outputs[0].value = MAX_SOMPI + 1;
+    assert_eq!(
+        one_input.checked_amounts(),
+        Err(TransactionAmountError::OutputTotalOverflow)
+    );
+
+    one_input.outputs[0].value = 0;
+    one_input.num_inputs = 2;
+    one_input.inputs[1].utxo_entry.amount = u64::MAX;
+    assert_eq!(
+        one_input.checked_amounts(),
+        Err(TransactionAmountError::InputTotalOverflow)
+    );
 }
 
 #[test]

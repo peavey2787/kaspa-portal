@@ -19,7 +19,7 @@ mod review_digest;
 use super::{
     constants::{
         SubnetworkId, TransactionLimits, DEFAULT_INPUT_CAPACITY, MAX_OUTPUTS, MAX_REDEEM_SIZE,
-        MAX_SCRIPT_SIZE, REDEEM_POOL_SIZE, SUBNETWORK_ID_NATIVE,
+        MAX_SCRIPT_SIZE, MAX_SOMPI, REDEEM_POOL_SIZE, SUBNETWORK_ID_NATIVE,
     },
     input::TransactionInput,
     output::TransactionOutput,
@@ -83,6 +83,19 @@ pub struct Transaction {
     /// Resource ceilings fixed at construction.
     pub limits: TransactionLimits,
 }
+/// Sum of sompi amounts, refused with `error` once it would pass [`MAX_SOMPI`].
+fn supply_bounded_total(
+    mut amounts: impl Iterator<Item = u64>,
+    error: TransactionAmountError,
+) -> Result<u64, TransactionAmountError> {
+    amounts.try_fold(0u64, |total, amount| {
+        total
+            .checked_add(amount)
+            .filter(|sum| *sum <= MAX_SOMPI)
+            .ok_or(error)
+    })
+}
+
 fn try_boxed_array<T, F, const N: usize>(
     mut make: F,
 ) -> Result<Box<[T; N]>, TransactionStorageError>
@@ -242,20 +255,18 @@ impl Transaction {
 
     /// Calculate aggregate transaction amounts with checked arithmetic.
     ///
-    /// A transaction is invalid if either aggregate exceeds `u64::MAX` or if
-    /// outputs exceed inputs. Callers must propagate the error rather than
-    /// displaying or signing a fabricated/saturated fee.
+    /// A transaction is invalid if either aggregate exceeds [`MAX_SOMPI`], as
+    /// consensus rules, or if outputs exceed inputs. Callers must propagate the
+    /// error rather than displaying or signing a fabricated/saturated fee.
     pub fn checked_amounts(&self) -> Result<TransactionAmounts, TransactionAmountError> {
-        let input_total = self.inputs().iter().try_fold(0u64, |total, input| {
-            total
-                .checked_add(input.utxo_entry.amount)
-                .ok_or(TransactionAmountError::InputTotalOverflow)
-        })?;
-        let output_total = self.outputs().iter().try_fold(0u64, |total, output| {
-            total
-                .checked_add(output.value)
-                .ok_or(TransactionAmountError::OutputTotalOverflow)
-        })?;
+        let input_total = supply_bounded_total(
+            self.inputs().iter().map(|input| input.utxo_entry.amount),
+            TransactionAmountError::InputTotalOverflow,
+        )?;
+        let output_total = supply_bounded_total(
+            self.outputs().iter().map(|output| output.value),
+            TransactionAmountError::OutputTotalOverflow,
+        )?;
         let fee = input_total
             .checked_sub(output_total)
             .ok_or(TransactionAmountError::OutputsExceedInputs)?;

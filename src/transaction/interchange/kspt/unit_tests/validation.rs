@@ -6,7 +6,10 @@ use crate::transaction::{
             validate_transaction_for_review,
         },
     },
-    model::{MAX_OUTPUTS, MAX_PAYLOAD_SIZE, MAX_REDEEM_SIZE, MAX_SCRIPT_SIZE, REDEEM_POOL_SIZE},
+    model::{
+        MAX_OUTPUTS, MAX_PAYLOAD_SIZE, MAX_REDEEM_SIZE, MAX_SCRIPT_SIZE, MAX_SOMPI,
+        REDEEM_POOL_SIZE,
+    },
 };
 
 use super::common::{add_single_signature, fill_signature_capacity, transaction};
@@ -51,10 +54,10 @@ fn base_validation_rejects_aggregate_monetary_overflow_and_negative_fee_shape() 
         .ensure_input_slots(2)
         .expect("second input slot");
     input_overflow.num_inputs = 2;
-    input_overflow.inputs[0].utxo_entry.amount = u64::MAX;
+    input_overflow.inputs[0].utxo_entry.amount = MAX_SOMPI;
     input_overflow.inputs[1] = input_overflow.inputs[0].clone();
     input_overflow.inputs[1].utxo_entry.amount = 1;
-    input_overflow.outputs[0].value = u64::MAX;
+    input_overflow.outputs[0].value = MAX_SOMPI;
     assert_eq!(
         validate_base_transaction(&input_overflow),
         Err(PsktError::InputAmountOverflow)
@@ -62,8 +65,8 @@ fn base_validation_rejects_aggregate_monetary_overflow_and_negative_fee_shape() 
 
     let mut output_overflow = transaction();
     output_overflow.num_outputs = 2;
-    output_overflow.inputs[0].utxo_entry.amount = u64::MAX;
-    output_overflow.outputs[0].value = u64::MAX;
+    output_overflow.inputs[0].utxo_entry.amount = MAX_SOMPI;
+    output_overflow.outputs[0].value = MAX_SOMPI;
     output_overflow.outputs[1] = output_overflow.outputs[0].clone();
     output_overflow.outputs[1].value = 1;
     assert_eq!(
@@ -82,9 +85,9 @@ fn base_validation_rejects_aggregate_monetary_overflow_and_negative_fee_shape() 
     exact_max.ensure_input_slots(2).expect("second input slot");
     exact_max.num_inputs = 2;
     exact_max.inputs[1] = exact_max.inputs[0].clone();
-    exact_max.inputs[0].utxo_entry.amount = u64::MAX - 1;
+    exact_max.inputs[0].utxo_entry.amount = MAX_SOMPI - 1;
     exact_max.inputs[1].utxo_entry.amount = 1;
-    exact_max.outputs[0].value = u64::MAX;
+    exact_max.outputs[0].value = MAX_SOMPI;
     assert_eq!(validate_base_transaction(&exact_max), Ok(()));
 }
 
