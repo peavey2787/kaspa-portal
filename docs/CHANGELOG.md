@@ -78,6 +78,18 @@ both.
 - `docs/SECURITY.md` names the supported line (1.4.x) and how to report a
   vulnerability privately.
 
+- `ed25519-dalek` moves to 3.0, which takes `curve25519-dalek` 5.1.0 and fixes
+  RUSTSEC-2026-0620: the AVX-512 backend of 1.1.0 through 5.0.0 could compute a
+  wrong scalar multiplication on x86_64. The VRF API and its outputs are
+  unchanged. The duplicate `curve25519-dalek` 4 and its `pkcs8` chain leave
+  every lockfile.
+- `.gitattributes` checks every text file out as LF whatever `core.autocrlf`
+  says, so a Windows clone builds the same bytes as Linux; only `.cmd` scripts
+  keep CRLF.
+- The QA fault server reports an `accept` error and keeps listening. It used
+  to exit, which made every later connection in the browser fault test fail
+  after one reset connection. Each failed recovery assertion now names its
+  pair and the server's stderr.
 - Every lockfile takes `url` 2.5.9, which fixes RUSTSEC-2026-0592: `Url::origin()`
   overflowed the stack on nested `blob:` URLs. The ci workflow moves to
   `actions/checkout@v6`, `setup-python@v6` and `setup-node@v5`, which run on

@@ -45,8 +45,9 @@ test('browser WebSocket transport fails closed and recovers after injected fault
     expect(results.first[7].error).toContain('closed before RPC response');
     expect(results.first[8].error).toContain('non-binary frame');
     for (let index = 0; index < results.recovery.length; index += 2) {
-      expect(results.recovery[index].ok).toBe(false);
-      expect(results.recovery[index + 1]).toEqual({ ok: true, text: 'fault-ok' });
+      const context = `recovery pair ${index / 2}; fault server exit=${server.child.exitCode}; stderr=${server.stderr()}`;
+      expect(results.recovery[index].ok, context).toBe(false);
+      expect(results.recovery[index + 1], context).toEqual({ ok: true, text: 'fault-ok' });
     }
   } finally {
     await stopFaultServer(server.child);

@@ -1,1 +1,4 @@
+# Every text file checks out as LF whatever core.autocrlf says, so a Windows
+# clone builds the same bytes as Linux; only Windows command scripts keep CRLF.
+* text=auto eol=lf
 *.cmd text eol=crlf

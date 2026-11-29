@@ -29,7 +29,7 @@ export async function startFaultServer() {
       reject(new Error(`fault server exited during startup (${code}): ${stderr}`));
     });
   });
-  return { child, endpoint };
+  return { child, endpoint, stderr: () => stderr };
 }
 
 export async function stopFaultServer(child) {

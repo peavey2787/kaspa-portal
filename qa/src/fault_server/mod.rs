@@ -4,6 +4,8 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(10);
+
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FaultMode {
@@ -53,16 +55,22 @@ impl FaultServer {
             .map_err(|error| error.to_string())
     }
 
-    pub async fn serve(self) -> Result<(), String> {
+    /// Serves until the task is dropped. An accept error belongs to one connection (a peer
+    /// that reset before it was accepted, say), so it is reported and the listener carries on;
+    /// returning would turn one failed connection into every later connection failing.
+    pub async fn serve(self) {
         loop {
-            let (stream, _) = self
-                .listener
-                .accept()
-                .await
-                .map_err(|error| error.to_string())?;
-            tokio::spawn(async move {
-                let _ = handle_connection(stream).await;
-            });
+            match self.listener.accept().await {
+                Ok((stream, _)) => {
+                    tokio::spawn(async move {
+                        let _ = handle_connection(stream).await;
+                    });
+                }
+                Err(error) => {
+                    eprintln!("fault server accept failed: {error}");
+                    tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+                }
+            }
         }
     }
 }

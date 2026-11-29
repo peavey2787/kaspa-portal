@@ -22,8 +22,5 @@ async fn main() {
             std::process::exit(1);
         }
     }
-    if let Err(error) = server.serve().await {
-        eprintln!("ERROR: {error}");
-        std::process::exit(1);
-    }
+    server.serve().await;
 }
