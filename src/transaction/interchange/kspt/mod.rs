@@ -31,7 +31,7 @@ pub use signing::{
     sign_transaction_multisig_accounts_with_entropy, sign_transaction_multisig_with_entropy,
     sign_transaction_with_entropy, signature_status, validate_host_commitment,
     validate_host_commitment_wire, verify_host_transcript, verify_host_transcript_wire,
-    AntiKleptoVerifyError,
+    AccountSets, AntiKleptoVerifyError,
 };
 pub(crate) use validation::checked_redeem_bytes;
 pub use validation::{transaction_amounts, validate_transaction_for_review};

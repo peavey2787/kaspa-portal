@@ -42,6 +42,7 @@ pub use anti_klepto::{
     validate_host_commitment, validate_host_commitment_wire, verify_host_transcript,
     verify_host_transcript_wire, AntiKleptoVerifyError,
 };
+pub use context::AccountSets;
 pub use multi_address::{
     sign_account_input_with_entropy, sign_account_input_with_entropy_checkpointed,
     sign_transaction_account_multi_addr_with_entropy, sign_transaction_multi_addr,

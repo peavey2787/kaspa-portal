@@ -1,5 +1,6 @@
 use super::super::{
-    context::SigningContext, finalize_account_signatures, initial_signature_counts,
+    context::{AccountSets, SigningContext},
+    finalize_account_signatures, initial_signature_counts,
     sign_matching_inputs_in_place_with_entropy, sign_transaction, sign_transaction_in_place,
     sign_transaction_in_place_with_entropy, sign_transaction_with_entropy,
 };
@@ -195,7 +196,11 @@ fn signing_context_hd45_account_sets_cover_valid_and_rejected_hints() {
         .expect("45' account");
     let accounts = [(account.to_raw(), true), ([0u8; 65], false)];
     let ms45_accounts = [(ms45.to_raw(), true), ([0u8; 65], false)];
-    let context = SigningContext::from_account_sets(&accounts, &ms45_accounts);
+    let context = SigningContext::from_account_sets(AccountSets {
+        accounts: &accounts,
+        multisig: &ms45_accounts,
+        hidden_key: &[],
+    });
 
     let hint = Ms45Derivation {
         cosigner: 2,
@@ -235,10 +240,11 @@ fn hd45_input_signing_covers_match_duplicate_miss_and_entropy_routes() {
     let account = derive_account_key(&seed).expect("44' account");
     let ms45_account = crate::wallet::derivation::bip32::derive_multisig_account_key(&seed, 0)
         .expect("45' account");
-    let context = SigningContext::from_account_sets(
-        &[(account.to_raw(), true)],
-        &[(ms45_account.to_raw(), true)],
-    );
+    let context = SigningContext::from_account_sets(AccountSets {
+        accounts: &[(account.to_raw(), true)],
+        multisig: &[(ms45_account.to_raw(), true)],
+        hidden_key: &[],
+    });
     let hint = Ms45Derivation {
         cosigner: 1,
         chain: 0,
@@ -298,8 +304,11 @@ fn hd45_input_signing_covers_match_duplicate_miss_and_entropy_routes() {
         Ok(0),
     );
 
-    let absent_context =
-        SigningContext::from_account_sets(&[([0u8; 65], false)], &[([0u8; 65], false)]);
+    let absent_context = SigningContext::from_account_sets(AccountSets {
+        accounts: &[([0u8; 65], false)],
+        multisig: &[([0u8; 65], false)],
+        hidden_key: &[],
+    });
     let mut absent_tx = transaction();
     assert_eq!(
         ms45::sign_input(
@@ -333,17 +342,19 @@ fn signing_context_account_sets_reject_absent_and_out_of_range_hd45_slots() {
         index: 0,
     };
 
-    let absent = SigningContext::from_account_sets(
-        &[(account0.to_raw(), true), (account1.to_raw(), true)],
-        &[(ms0.to_raw(), true), (ms1.to_raw(), false)],
-    );
+    let absent = SigningContext::from_account_sets(AccountSets {
+        accounts: &[(account0.to_raw(), true), (account1.to_raw(), true)],
+        multisig: &[(ms0.to_raw(), true), (ms1.to_raw(), false)],
+        hidden_key: &[],
+    });
     assert!(absent.ms45_material(0, &hint).is_some());
     assert!(absent.ms45_material(1, &hint).is_none());
 
-    let out_of_range = SigningContext::from_account_sets(
-        &[(account0.to_raw(), true)],
-        &[(ms0.to_raw(), true), (ms1.to_raw(), true)],
-    );
+    let out_of_range = SigningContext::from_account_sets(AccountSets {
+        accounts: &[(account0.to_raw(), true)],
+        multisig: &[(ms0.to_raw(), true), (ms1.to_raw(), true)],
+        hidden_key: &[],
+    });
     assert_eq!(out_of_range.seed_count(), 1);
     assert!(out_of_range.ms45_material(0, &hint).is_some());
     assert!(out_of_range.ms45_material(1, &hint).is_none());

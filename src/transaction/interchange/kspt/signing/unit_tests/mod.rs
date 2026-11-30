@@ -10,6 +10,7 @@ use crate::{
 
 mod covenant_routing;
 mod coverage_routes;
+mod hidden_key_sets;
 mod multi_address_routing;
 mod multisig_routing;
 mod p2pk_routing;
@@ -1336,7 +1337,13 @@ fn anti_klepto_partial_multisig_preserves_existing_signature_and_sighash_binding
         (second_account.to_raw(), true),
     ];
     assert_eq!(
-        finalize_account_set_signatures(&mut signed, &accounts, &initial, &session, &host_secret),
+        finalize_account_set_signatures(
+            &mut signed,
+            super::AccountSets::accounts(&accounts),
+            &initial,
+            &session,
+            &host_secret
+        ),
         Ok(1),
     );
     let proofs = proof_records(&signed, &initial).expect("partial proofs");

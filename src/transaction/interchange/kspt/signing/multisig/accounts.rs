@@ -3,7 +3,10 @@ use crate::transaction::model::{MultisigInfo, ScriptType, SigHashType, Transacti
 use super::super::super::{
     error::PsktError, script::analyze_input_script, validation::validate_base_transaction,
 };
-use super::super::{context::SigningContext, covenant::sign_covenant_input};
+use super::super::{
+    context::{AccountSets, SigningContext},
+    covenant::sign_covenant_input,
+};
 use super::{sign_multisig_input, sign_p2pk_input};
 
 struct InputClassification<'a> {
@@ -11,20 +14,20 @@ struct InputClassification<'a> {
     multisig: Option<&'a MultisigInfo>,
 }
 
-/// Sign one supported input with mnemonic/account material. This is used by
-/// firmware to provide truthful per-input progress for large transactions.
+/// Sign one supported input with mnemonic/account material: standard,
+/// multisig and hidden-key (KIP-22) inputs alike. This is used by firmware to
+/// provide truthful per-input progress for large transactions.
 pub fn sign_multisig_account_sets_input_with_entropy(
     tx: &mut Transaction,
     input_index: usize,
-    accounts: &[([u8; 65], bool)],
-    ms45_accounts: &[([u8; 65], bool)],
+    sets: AccountSets<'_>,
     sighash_type: SigHashType,
     active_account_idx: Option<usize>,
     signing_entropy: &[u8; 32],
 ) -> Result<usize, PsktError> {
     validate_base_transaction(tx)?;
     super::super::p2pk::ensure_input_index(tx, input_index)?;
-    let mut context = SigningContext::from_account_sets(accounts, ms45_accounts);
+    let mut context = SigningContext::from_account_sets(sets);
     let (script_type, multisig) = analyze_input_script(tx, input_index);
     sign_classified_account_input(
         tx,

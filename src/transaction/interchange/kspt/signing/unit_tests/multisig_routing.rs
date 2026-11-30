@@ -271,8 +271,11 @@ fn hd45_account_set_public_entry_point_signs_the_hint_selected_child() {
         super::super::sign_multisig_account_sets_input_with_entropy(
             &mut tx,
             0,
-            &[([0u8; 65], false)],
-            &[(ms45.to_raw(), true)],
+            super::super::AccountSets {
+                accounts: &[([0u8; 65], false)],
+                multisig: &[(ms45.to_raw(), true)],
+                hidden_key: &[],
+            },
             crate::transaction::model::SigHashType::All,
             None,
             &[0x76; 32],
@@ -352,8 +355,11 @@ fn hd45_account_set_signs_exact_two_local_members_of_two_of_three() {
         super::super::sign_multisig_account_sets_input_with_entropy(
             &mut imported,
             0,
-            &accounts,
-            &ms45_accounts,
+            super::super::AccountSets {
+                accounts: &accounts,
+                multisig: &ms45_accounts,
+                hidden_key: &[],
+            },
             SigHashType::All,
             Some(0),
             &[0x84; 32],

@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::super::{
-    context::{SigningContext, SigningKeyMaterial},
+    context::{AccountSets, SigningContext, SigningKeyMaterial},
     stealth::stealth_spend_key,
 };
 
@@ -35,7 +35,7 @@ pub fn finalize_raw_key_signatures(
         initial_counts,
         session_id,
         host_secret,
-        |_, sig_pubkey| {
+        |_, _, sig_pubkey| {
             if sig_pubkey == &public_key {
                 Some(SigningKeyMaterial {
                     private_key: *private_key,
@@ -74,10 +74,10 @@ pub fn finalize_account_signatures_with_checkpoint(
     host_secret: &[u8; 32],
     checkpoint: &mut (impl FnMut() + ?Sized),
 ) -> Result<usize, PsktError> {
-    let raw = account_key.to_raw();
+    let raw = [(account_key.to_raw(), true)];
     finalize_account_set_signatures_with_checkpoint(
         tx,
-        &[(raw, true)],
+        AccountSets::accounts(&raw),
         initial_counts,
         session_id,
         host_secret,
@@ -87,7 +87,7 @@ pub fn finalize_account_signatures_with_checkpoint(
 
 pub fn finalize_account_set_signatures(
     tx: &mut Transaction,
-    accounts: &[([u8; 65], bool)],
+    sets: AccountSets<'_>,
     initial_counts: &[u8],
     session_id: &[u8; SESSION_ID_LEN],
     host_secret: &[u8; 32],
@@ -95,7 +95,7 @@ pub fn finalize_account_set_signatures(
     let mut no_checkpoint = || {};
     finalize_account_set_signatures_with_checkpoint(
         tx,
-        accounts,
+        sets,
         initial_counts,
         session_id,
         host_secret,
@@ -103,26 +103,33 @@ pub fn finalize_account_set_signatures(
     )
 }
 
+/// Finalize every provisional signature with the key a source holds behind
+/// it: an account or address key, a hidden-key (KIP-22) key the input's
+/// derivation hint names or a scan finds, or a stealth spend key.
 pub fn finalize_account_set_signatures_with_checkpoint(
     tx: &mut Transaction,
-    accounts: &[([u8; 65], bool)],
+    sets: AccountSets<'_>,
     initial_counts: &[u8],
     session_id: &[u8; SESSION_ID_LEN],
     host_secret: &[u8; 32],
     checkpoint: &mut (impl FnMut() + ?Sized),
 ) -> Result<usize, PsktError> {
-    let mut context = SigningContext::from_account_raw(accounts);
+    let mut context = SigningContext::from_account_sets(sets);
     checkpoint();
     finalize_matching(
         tx,
         initial_counts,
         session_id,
         host_secret,
-        |tx, sig_pubkey| {
+        |tx, input_index, sig_pubkey| {
             checkpoint();
             let mut target = [0u8; 32];
             target.copy_from_slice(&sig_pubkey[1..33]);
             if let Some(material) = context.matching_material_with_checkpoint(&target, checkpoint) {
+                return Some(material);
+            }
+            let hint = tx.inputs[input_index].derivation_hint;
+            if let Some(material) = context.any_kip22_material(&target, hint) {
                 return Some(material);
             }
             if let Some(tweak) = tx.stealth_tweak {
@@ -149,7 +156,7 @@ fn finalize_matching<F>(
     mut resolve: F,
 ) -> Result<usize, PsktError>
 where
-    F: FnMut(&Transaction, &[u8; 33]) -> Option<SigningKeyMaterial>,
+    F: FnMut(&Transaction, usize, &[u8; 33]) -> Option<SigningKeyMaterial>,
 {
     let counts = initial_counts
         .get(..tx.num_inputs)
@@ -181,7 +188,7 @@ fn finalize_input_signatures<F>(
     resolve: &mut F,
 ) -> Result<usize, PsktError>
 where
-    F: FnMut(&Transaction, &[u8; 33]) -> Option<SigningKeyMaterial>,
+    F: FnMut(&Transaction, usize, &[u8; 33]) -> Option<SigningKeyMaterial>,
 {
     let start = usize::from(initial_count);
     let end = tx.inputs[input_index].sigs.len();
@@ -203,13 +210,13 @@ fn finalize_signature_slot<F>(
     resolve: &mut F,
 ) -> Result<(), PsktError>
 where
-    F: FnMut(&Transaction, &[u8; 33]) -> Option<SigningKeyMaterial>,
+    F: FnMut(&Transaction, usize, &[u8; 33]) -> Option<SigningKeyMaterial>,
 {
     let sig = tx.inputs[input_index].sigs[slot];
     if sig.pubkey_compressed[0] == 0 {
         return Err(PsktError::InvalidSignatureState);
     }
-    let Some(mut material) = resolve(tx, &sig.pubkey_compressed) else {
+    let Some(mut material) = resolve(tx, input_index, &sig.pubkey_compressed) else {
         return Err(PsktError::DerivationFailed);
     };
     if material.compressed_public_key != sig.pubkey_compressed {

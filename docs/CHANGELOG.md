@@ -237,7 +237,15 @@ address is spent.
   it derives against the redeem script, so it reaches keys past its
   20-address scan, and `kip22::is_owned_script_at` checks a change hint the
   same way.
+- A signer that holds account keys rather than seeds reaches its hidden-key
+  keys too. Per-input signing and anti-klepto finalization take an
+  `AccountSets`: each source's BIP44 account, BIP45 multisig account and
+  KIP-22 account. Finalization finds a hidden-key key through the input's
+  hint, as signing does.
 - Breaking:
+  - `sign_multisig_account_sets_input_with_entropy`,
+    `finalize_account_set_signatures` and its `_with_checkpoint` form take an
+    `AccountSets` instead of account-key slices.
   - `GlobalThreadTopupRequest.wallet_utxos` becomes `wallet_inputs`, and the
     browser top-up request takes a `wallet`.
   - `UnsignedTransactionPlan::standard` becomes `new` over planned inputs.
