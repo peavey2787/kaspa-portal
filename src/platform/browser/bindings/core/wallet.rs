@@ -1,7 +1,9 @@
 use wasm_bindgen::prelude::*;
 
 use crate::wallet::{
-    account::derivation::WalletData, derivation::kip22::Chain, mnemonic::bip39, WalletApi,
+    account::{derivation::WalletData, HiddenKeyBatch},
+    mnemonic::bip39,
+    WalletApi,
 };
 
 use super::{decode, encode, js_error};
@@ -45,23 +47,48 @@ impl WasmWallet {
         )
     }
 
-    #[wasm_bindgen(js_name = kip22Addresses)]
-    pub fn kip22_addresses(
-        &self,
-        kpub: &str,
-        change: bool,
-        start: u32,
-        count: u32,
-    ) -> Result<String, JsValue> {
-        let chain = if change {
-            Chain::Change
-        } else {
-            Chain::Receive
-        };
+    /// Import a hidden-key (KIP-22) wallet from its account kpub, which
+    /// reveals every public key behind the wallet's addresses.
+    #[wasm_bindgen(js_name = importHiddenKeyKpub)]
+    pub fn import_hidden_key_kpub(&self, kpub: &str) -> Result<String, JsValue> {
+        encode(&self.inner.import_hidden_key_kpub(kpub).map_err(js_error)?)
+    }
+
+    #[wasm_bindgen(js_name = importHiddenKeyKpubRaw)]
+    pub fn import_hidden_key_kpub_raw(&self, payload: &[u8]) -> Result<String, JsValue> {
         encode(
             &self
                 .inner
-                .kip22_addresses(kpub, chain, start, count)
+                .import_hidden_key_kpub_raw(payload)
+                .map_err(js_error)?,
+        )
+    }
+
+    /// Start a hidden-key wallet from an address batch (`HiddenKeyBatch` JSON).
+    #[wasm_bindgen(js_name = importHiddenKeyBatch)]
+    pub fn import_hidden_key_batch(&self, batch_json: &str) -> Result<String, JsValue> {
+        let batch: HiddenKeyBatch = decode(batch_json)?;
+        encode(
+            &self
+                .inner
+                .import_hidden_key_batch(&batch)
+                .map_err(js_error)?,
+        )
+    }
+
+    /// Append a later address batch from the same signer account.
+    #[wasm_bindgen(js_name = appendHiddenKeyBatch)]
+    pub fn append_hidden_key_batch(
+        &self,
+        wallet_json: &str,
+        batch_json: &str,
+    ) -> Result<String, JsValue> {
+        let wallet: WalletData = decode(wallet_json)?;
+        let batch: HiddenKeyBatch = decode(batch_json)?;
+        encode(
+            &self
+                .inner
+                .append_hidden_key_batch(&wallet, &batch)
                 .map_err(js_error)?,
         )
     }

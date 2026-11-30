@@ -2,7 +2,7 @@ use kaspa_portal::{
     primitives::address::address_to_script_pubkey,
     transaction::{
         builder::{
-            kip22::Kip22Coin, GlobalThreadPolicy, GlobalThreadTopupRequest,
+            planning::wallet_coins::wallet_inputs, GlobalThreadPolicy, GlobalThreadTopupRequest,
             GlobalThreadWithdrawalRequest, PskbGlobalPlan, PskbInputPlan, PskbOutputPlan, PskbPlan,
             SweepInputPolicy,
         },
@@ -49,34 +49,44 @@ fn rust_offline_transaction() {
     assert_eq!(reviewed.input_count, 1);
     assert!(reviewed.output_count >= 1);
 
-    let kip22_key = [0x42; 32];
-    let kip22_address =
-        kaspa_portal::wallet::derivation::kip22::address(&kip22_key, standard.address_prefix());
-    let kip22_coin = Kip22Coin {
-        utxo: kaspa_portal::chain::utxo::UtxoEntry {
-            script_public_key: address_to_script_pubkey(&kip22_address)
-                .expect("KIP-22 script")
-                .to_vec(),
-            ..utxo.clone()
-        },
-        xonly: kip22_key,
-    };
-    let kip22_planned = tx
-        .plan_kip22_payment(
-            std::slice::from_ref(&kip22_coin),
+    // A hidden-key (KIP-22) wallet plans through the same planner: its coin
+    // spends through its redeem script and its change returns to its own
+    // hidden-key change address. A coin at an address it does not hold is refused.
+    let hidden = portal
+        .wallet()
+        .import_hidden_key_kpub(&wallet.kpub)
+        .expect("hidden-key wallet");
+    let hidden_coin = dummy_utxo(&hidden, 0x12, 0, 500_000_000);
+    let hidden_planned = tx
+        .plan_from_utxos(
+            &hidden,
             &destination,
             100_000_000,
             300_000,
-            &[0x43; 32],
+            vec![hidden_coin],
         )
-        .expect("plan KIP-22 payment");
-    let kip22_review = tx
-        .review(&kip22_planned, standard.address_prefix())
-        .expect("review KIP-22 payment");
-    assert_eq!(kip22_review.input_count, 1);
-    assert_eq!(kip22_review.output_count, 2);
+        .expect("plan hidden-key payment");
+    let hidden_review = tx
+        .review(&hidden_planned, standard.address_prefix())
+        .expect("review hidden-key payment");
+    assert_eq!(hidden_review.input_count, 1);
+    assert_eq!(hidden_review.output_count, 2);
+    let hidden_doc = decode_pskb_wire(&hidden_planned);
+    assert_eq!(hidden_doc[0]["inputs"][0]["sequence"], u64::MAX.to_string());
+    let hidden_change =
+        address_to_script_pubkey(&hidden.change_addresses[0]).expect("hidden change spk");
+    assert_eq!(
+        hidden_doc[0]["outputs"][1]["scriptPublicKey"],
+        format!("0000{}", hex::encode(hidden_change))
+    );
     assert!(tx
-        .plan_kip22_payment(&[kip22_coin], "not-an-address", 1, 1, &[0x43; 32])
+        .plan_from_utxos(
+            &hidden,
+            &destination,
+            100_000_000,
+            300_000,
+            vec![utxo.clone()]
+        )
         .is_err());
 
     let payload = b"portal-e2e-payload";
@@ -213,7 +223,8 @@ fn rust_offline_transaction() {
     let topup = covenant_pskb
         .plan_global_thread_topup(GlobalThreadTopupRequest {
             thread_utxo: thread,
-            wallet_utxos: std::slice::from_ref(&wallet_topup),
+            wallet_inputs: &wallet_inputs(&covenant_wallet, vec![wallet_topup])
+                .expect("wallet top-up inputs"),
             covenant_script_public_key: &[0xaa, 0xbb],
             redeem_script: &[0x51, 0xac],
             covenant_id: &covenant_id,

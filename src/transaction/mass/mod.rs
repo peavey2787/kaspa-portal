@@ -187,32 +187,23 @@ fn mass_validity(compute_mass: u64, transient_mass: u64, storage_mass: u64) -> [
 
 /// Final signed shape shared by every input of a planned transaction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct SignedInputShape {
-    pub(crate) signature_script_len: u64,
-    pub(crate) sig_op_count: u8,
+pub struct SignedInputShape {
+    pub signature_script_len: u64,
+    pub sig_op_count: u8,
 }
 
 impl SignedInputShape {
     /// One Schnorr signature push spending a P2PK output.
-    pub(crate) const P2PK: Self = Self {
+    pub const P2PK: Self = Self {
         signature_script_len: 66,
         sig_op_count: 1,
     };
-}
 
-pub(crate) fn estimate_non_contextual_fee(
-    input_count: usize,
-    output_script_lengths: &[usize],
-    payload_len: usize,
-    fee_rate_sompi_per_gram: u64,
-) -> Result<(u64, u64, u64), String> {
-    estimate_non_contextual_fee_for_shape(
-        SignedInputShape::P2PK,
-        input_count,
-        output_script_lengths,
-        payload_len,
-        fee_rate_sompi_per_gram,
-    )
+    /// One Schnorr signature push, then the 34-byte KIP-22 redeem script push.
+    pub const HIDDEN_KEY: Self = Self {
+        signature_script_len: 66 + 35,
+        sig_op_count: 1,
+    };
 }
 
 pub(crate) fn estimate_non_contextual_fee_for_shape(

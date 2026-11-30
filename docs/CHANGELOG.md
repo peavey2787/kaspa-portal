@@ -208,15 +208,42 @@ Narrowing integer conversions are checked.
 - Typed covenant claims (whitelist, commit-reveal, oracle v1, private swap) pass PSKT summary before they hold a signature: the route is proved, the witness waits, and more than one signature is still refused.
 - `crowdfund_redeem_script` uses one guard per input and `CROWDFUND_MAX_TX_INPUTS` drops from 16 to 8, so the refund path resolves and the script fits `MAX_REDEEM_SIZE`. This changes every crowdfund address. `contract::zk::CROWDFUND_MAX_CONTRIBUTORS` is removed; use `contract::crowdfund::CROWDFUND_MAX_CONTRIBUTORS`.
 
-KIP-22 hides the public key until coins are spent.
+Hidden-key (KIP-22) wallets keep each public key off the chain until that
+address is spent.
 
 - `wallet::derivation::kip22` derives P2SH addresses over `<P> OP_CHECKSIG` at
-  `m/22'/111111'/account'/change/index`. `WalletApi::kip22_addresses` lists them
-  from an account kpub, and `TransactionApi::plan_kip22_payment` spends them with
-  change that always returns to a KIP-22 address. The signer finds the key behind
-  the redeem script. A testnet-10 spend confirmed the path against consensus.
-  KIP-22 is still a draft and publishes no test vectors. Keep the account kpub
-  private: it reveals every public key in the account.
+  `m/22'/111111'/account'/change/index`. A testnet-10 spend confirmed the path
+  against consensus. KIP-22 is still a draft and publishes no test vectors.
+- `WalletData` states its `format`: `Standard` or `HiddenKey`. A hidden-key
+  wallet holds the key behind each address, so the watch-only side can build
+  every redeem script without a private key.
+- A hidden-key wallet is watched in one of two ways:
+  - `WalletApi::import_hidden_key_kpub` (`_raw`) watches from the KIP-22
+    account kpub. It reveals every key in the account.
+  - `import_hidden_key_batch` and `append_hidden_key_batch` watch from
+    `HiddenKeyBatch` lists of the keys a signer exports, which reveal only
+    those keys.
+  - `wallet::key::xpub::derive_and_serialize_kip22_kpub` and
+    `derive_kip22_raw_kpub_payload` export the account kpub.
+- Every wallet planner spends hidden-key coins through
+  `transaction::builder::planning::wallet_coins`. That covers sends,
+  consolidation, `plan_from_utxos`, covenant deposits and the global-thread
+  top-up.
+  - Change returns to a hidden-key change address.
+  - Mass is priced at the 101-byte signature script.
+  - Every coin at an address is spent together.
+  - A coin the wallet does not hold is refused.
+- Each input carries a `kassignerDerivation` hint. The signer checks the key
+  it derives against the redeem script, so it reaches keys past its
+  20-address scan, and `kip22::is_owned_script_at` checks a change hint the
+  same way.
+- Breaking:
+  - `GlobalThreadTopupRequest.wallet_utxos` becomes `wallet_inputs`, and the
+    browser top-up request takes a `wallet`.
+  - `UnsignedTransactionPlan::standard` becomes `new` over planned inputs.
+  - The PSKB `encode_covenant*` encoders take `PlannedInput`s.
+  - `CovenantFeeShape.p2pk_inputs` becomes `wallet_inputs` plus a
+    `wallet_input: SignedInputShape`, which is now public.
 
 Covenant spends follow the path they name.
 

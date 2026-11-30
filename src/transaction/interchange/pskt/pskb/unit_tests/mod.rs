@@ -2,20 +2,20 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     chain::utxo::UtxoEntry,
-    transaction::builder::model::{PlannedOutput, UnsignedTransactionPlan},
+    transaction::builder::model::{PlannedInput, PlannedOutput, UnsignedTransactionPlan},
 };
 
 #[test]
 fn standard_pskb_exact_integer_wire_digest_is_stable() {
-    let plan = UnsignedTransactionPlan::standard(
-        vec![UtxoEntry {
+    let plan = UnsignedTransactionPlan::new(
+        vec![PlannedInput::p2pk(UtxoEntry {
             tx_id: "11".repeat(32),
             index: 2,
             amount: 50_000_000,
             script_public_key: vec![0x20; 34],
             block_daa_score: 1,
             covenant_id: None,
-        }],
+        })],
         vec![PlannedOutput::new(49_000_000, vec![0x21; 34])],
     );
     let wire_hex = super::encode_plan(&plan).expect("encode");
@@ -37,15 +37,15 @@ fn standard_pskb_exact_integer_wire_digest_is_stable() {
 
 #[test]
 fn standard_pskb_relays_to_compact_kspt_with_explicit_native_subnetwork() {
-    let plan = UnsignedTransactionPlan::standard(
-        vec![UtxoEntry {
+    let plan = UnsignedTransactionPlan::new(
+        vec![PlannedInput::p2pk(UtxoEntry {
             tx_id: "44".repeat(32),
             index: 0,
             amount: 50_000_000,
             script_public_key: vec![0x20; 34],
             block_daa_score: 1,
             covenant_id: None,
-        }],
+        })],
         vec![PlannedOutput::new(49_000_000, vec![0x21; 34])],
     );
     let wire = super::encode_plan(&plan).expect("encode standard PSKB");
@@ -60,15 +60,15 @@ fn standard_pskb_relays_to_compact_kspt_with_explicit_native_subnetwork() {
 
 #[test]
 fn change_derivation_hint_survives_the_pipeline_relay() {
-    let plan = UnsignedTransactionPlan::standard(
-        vec![UtxoEntry {
+    let plan = UnsignedTransactionPlan::new(
+        vec![PlannedInput::p2pk(UtxoEntry {
             tx_id: "55".repeat(32),
             index: 0,
             amount: 50_000_000,
             script_public_key: vec![0x20; 34],
             block_daa_score: 1,
             covenant_id: None,
-        }],
+        })],
         vec![PlannedOutput::new(49_000_000, vec![0x21; 34]).with_derivation(1, 7)],
     );
     let wire_hex = super::encode_plan(&plan).expect("encode");
@@ -120,14 +120,14 @@ fn multisig_redeem_script_is_carried_in_the_pskb_input() {
 
 #[test]
 fn payload_encoder_preserves_an_explicit_empty_payload_field() {
-    let inputs = vec![UtxoEntry {
+    let inputs = vec![PlannedInput::p2pk(UtxoEntry {
         tx_id: "33".repeat(32),
         index: 0,
         amount: 50_000_000,
         script_public_key: vec![0x20; 34],
         block_daa_score: 1,
         covenant_id: None,
-    }];
+    })];
     let outputs = vec![super::PskbOutput::plain(49_000_000, vec![0x21; 34])];
     let wire =
         hex::decode(super::encode_covenant_with_payload(&inputs, &outputs, &[]).expect("encode"))
@@ -150,6 +150,6 @@ fn covenant_encoder_boundary_is_directly_covered() {
         covenant_id: None,
     };
     let output = PskbOutput::plain(90, vec![0x51]);
-    let wire = encode_covenant(&[utxo], &[output]).expect("covenant PSKB");
+    let wire = encode_covenant(&[PlannedInput::p2pk(utxo)], &[output]).expect("covenant PSKB");
     assert!(wire.starts_with("50534b42"));
 }

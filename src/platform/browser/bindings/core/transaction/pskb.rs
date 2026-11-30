@@ -75,7 +75,7 @@ impl WasmPskb {
     }
 
     /// Plan a global-thread top-up from one camelCase request object:
-    /// `threadUtxo`, `walletUtxos`, `covenantScriptPublicKeyHex`,
+    /// `threadUtxo`, `wallet`, `walletUtxos`, `covenantScriptPublicKeyHex`,
     /// `redeemScriptHex`, `covenantIdHex`, `feeSompi` and `policy`.
     #[wasm_bindgen(js_name = planGlobalThreadTopup)]
     pub fn plan_global_thread_topup(&self, request_json: &str) -> Result<String, JsValue> {

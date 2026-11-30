@@ -1,6 +1,14 @@
-use crate::chain::utxo::UtxoEntry;
+use crate::{
+    chain::utxo::UtxoEntry, transaction::mass::SignedInputShape,
+    wallet::account::derivation::WalletData,
+};
 
 use super::{fee::DepositFeePolicy, selection::select};
+
+fn standard_wallet() -> &'static WalletData {
+    static WALLET: std::sync::OnceLock<WalletData> = std::sync::OnceLock::new();
+    WALLET.get_or_init(WalletData::default)
+}
 
 fn utxo(byte: u8, amount: u64) -> UtxoEntry {
     UtxoEntry {
@@ -15,17 +23,19 @@ fn utxo(byte: u8, amount: u64) -> UtxoEntry {
 
 #[test]
 fn covenant_selection_handles_automatic_and_manual_fee_recalculation() {
-    let policy = DepositFeePolicy::new(0, false);
+    let policy = DepositFeePolicy::new(0, false, SignedInputShape::P2PK);
     // One input cannot cover the send plus its calculated mass fee, while two can.
     let values = vec![utxo(1, 300_000), utxo(2, 300_000), utxo(3, 300_000)];
-    let automatic = select(&values, 100_000, 1, "", policy).expect("automatic selection");
+    let automatic =
+        select(standard_wallet(), &values, 100_000, 1, "", policy).expect("automatic selection");
     assert!(!automatic.used_manual_selection);
     assert_eq!(automatic.selected.len(), 2);
     assert_eq!(automatic.total, 600_000);
     assert!(automatic.fee >= 100_000);
     assert_eq!(automatic.target, 100_000 + automatic.fee);
 
-    let manual = select(&values, 50_000, 1, "2, 0", policy).expect("manual selection");
+    let manual =
+        select(standard_wallet(), &values, 50_000, 1, "2, 0", policy).expect("manual selection");
     assert!(manual.used_manual_selection);
     assert_eq!(manual.selected.len(), 2);
     assert_eq!(manual.total, 600_000);
@@ -35,35 +45,35 @@ fn covenant_selection_handles_automatic_and_manual_fee_recalculation() {
 
 #[test]
 fn covenant_selection_rejects_ranges_and_checked_arithmetic_overflow() {
-    let policy = DepositFeePolicy::new(32, true);
+    let policy = DepositFeePolicy::new(32, true, SignedInputShape::P2PK);
     let values = vec![utxo(1, u64::MAX), utxo(2, 1)];
 
     assert!(matches!(
-        select(&values, 1, 1, "9", policy),
+        select(standard_wallet(), &values, 1, 1, "9", policy),
         Err(error) if error.contains("out of range")
     ));
     assert!(matches!(
-        select(&values, u64::MAX, 1, "", policy),
+        select(standard_wallet(), &values, u64::MAX, 1, "", policy),
         Err(error) if error.contains("monetary range")
     ));
     assert!(matches!(
-        select(&values, 0, 0, "0,1", policy),
+        select(standard_wallet(), &values, 0, 0, "0,1", policy),
         Err(error) if error.contains("Selected UTXO total")
     ));
 }
 
 #[test]
 fn deposit_fee_policy_accounts_for_payload_and_tagged_genesis_mass() {
-    let plain = DepositFeePolicy::new(0, false)
+    let plain = DepositFeePolicy::new(0, false, SignedInputShape::P2PK)
         .calculate(1)
         .expect("fee calculation");
-    let payload = DepositFeePolicy::new(512, false)
+    let payload = DepositFeePolicy::new(512, false, SignedInputShape::P2PK)
         .calculate(1)
         .expect("fee calculation");
-    let tagged = DepositFeePolicy::new(0, true)
+    let tagged = DepositFeePolicy::new(0, true, SignedInputShape::P2PK)
         .calculate(1)
         .expect("fee calculation");
-    let more_inputs = DepositFeePolicy::new(0, false)
+    let more_inputs = DepositFeePolicy::new(0, false, SignedInputShape::P2PK)
         .calculate(3)
         .expect("fee calculation");
     assert!(payload > plain);
@@ -87,11 +97,12 @@ fn covenant_planning_covers_manual_adjustment_payload_and_genesis_policy() {
 
     let covenant_script = [0x51, 0xac];
     let change_script = [0x20, 0x01, 0xac];
-    let calculated_fee = DepositFeePolicy::new(2, false)
+    let calculated_fee = DepositFeePolicy::new(2, false, SignedInputShape::P2PK)
         .calculate(1)
         .expect("fee calculation");
     let manual = encode_from_utxos(
         CovenantPlanInput {
+            wallet: standard_wallet(),
             send_amount: 200_000,
             fee: 1,
             funding_policy: super::model::CovenantFundingPolicy::AdjustToSelection,
@@ -113,6 +124,7 @@ fn covenant_planning_covers_manual_adjustment_payload_and_genesis_policy() {
 
     let tagged = encode_from_utxos(
         CovenantPlanInput {
+            wallet: standard_wallet(),
             send_amount: 0,
             fee: 1,
             funding_policy: super::model::CovenantFundingPolicy::AdjustToSelection,
@@ -146,6 +158,7 @@ fn covenant_planning_rejects_insufficient_small_and_invalid_genesis_funding() {
     };
     let script = [0x51];
     let base = |encoding, send_amount, csv| CovenantPlanInput {
+        wallet: standard_wallet(),
         send_amount,
         fee: 1,
         funding_policy: super::model::CovenantFundingPolicy::AdjustToSelection,
@@ -222,16 +235,12 @@ fn covenant_request_preparation_covers_payload_bound_and_invalid_hex_paths() {
         builder::prepare_request,
         model::{CovenantBuildRequest, CovenantEncoding},
     };
-    use crate::wallet::account::derivation::WalletData;
 
     let covenant_address = crate::primitives::address::encode_p2pk_address(&[0x61; 32], "kaspa");
     let change_address = crate::primitives::address::encode_p2pk_address(&[0x62; 32], "kaspa");
     let wallet = WalletData {
-        kpub: String::new(),
         receive_addresses: vec![change_address.clone()],
-        change_addresses: Vec::new(),
-        next_receive_index: 0,
-        next_change_index: 0,
+        ..WalletData::default()
     };
     fn request<'a>(
         wallet: &'a WalletData,
@@ -304,18 +313,9 @@ fn covenant_builder_boundary_rejects_invalid_addresses_before_network_io() {
         builder::build,
         model::{CovenantBuildRequest, CovenantEncoding},
     };
-    use crate::{
-        test_support::{fail_network_client, ready},
-        wallet::account::derivation::WalletData,
-    };
+    use crate::test_support::{fail_network_client, ready};
 
-    let wallet = WalletData {
-        kpub: String::new(),
-        receive_addresses: Vec::new(),
-        change_addresses: Vec::new(),
-        next_receive_index: 0,
-        next_change_index: 0,
-    };
+    let wallet = WalletData::default();
     let request = CovenantBuildRequest {
         wallet: &wallet,
         covenant_address: "not-an-address",
@@ -336,37 +336,37 @@ fn covenant_builder_boundary_rejects_invalid_addresses_before_network_io() {
 #[test]
 fn deposit_fee_policy_is_byte_mass_exact_across_payload_tag_and_input_boundaries() {
     assert_eq!(
-        DepositFeePolicy::new(0, false)
+        DepositFeePolicy::new(0, false, SignedInputShape::P2PK)
             .calculate(0)
             .expect("fee calculation"),
         100_000
     );
     assert_eq!(
-        DepositFeePolicy::new(0, false)
+        DepositFeePolicy::new(0, false, SignedInputShape::P2PK)
             .calculate(1)
             .expect("fee calculation"),
         222_985
     );
     assert_eq!(
-        DepositFeePolicy::new(512, false)
+        DepositFeePolicy::new(512, false, SignedInputShape::P2PK)
             .calculate(1)
             .expect("fee calculation"),
         281_865
     );
     assert_eq!(
-        DepositFeePolicy::new(0, true)
+        DepositFeePolicy::new(0, true, SignedInputShape::P2PK)
             .calculate(1)
             .expect("fee calculation"),
         226_665
     );
     assert_eq!(
-        DepositFeePolicy::new(0, false)
+        DepositFeePolicy::new(0, false, SignedInputShape::P2PK)
             .calculate(3)
             .expect("fee calculation"),
         479_435
     );
     assert_eq!(
-        DepositFeePolicy::new(32, true)
+        DepositFeePolicy::new(32, true, SignedInputShape::P2PK)
             .calculate(2)
             .expect("fee calculation"),
         358_570
@@ -376,11 +376,11 @@ fn deposit_fee_policy_is_byte_mass_exact_across_payload_tag_and_input_boundaries
 #[test]
 fn deposit_fee_policy_reports_overflow_instead_of_panicking() {
     assert!(matches!(
-        DepositFeePolicy::new(u64::MAX, false).calculate(1),
+        DepositFeePolicy::new(u64::MAX, false, SignedInputShape::P2PK).calculate(1),
         Err(error) if error.contains("overflow")
     ));
     assert!(matches!(
-        DepositFeePolicy::new(0, false).calculate(u64::MAX),
+        DepositFeePolicy::new(0, false, SignedInputShape::P2PK).calculate(u64::MAX),
         Err(error) if error.contains("overflow")
     ));
 }
@@ -395,6 +395,7 @@ fn covenant_adjustment_and_change_boundaries_are_amount_exact() {
     let covenant_script = [0x51, 0xac];
     let change_script = [0x20, 0x01, 0xac];
     let input = |send_amount, fee, csv, encoding, payload| CovenantPlanInput {
+        wallet: standard_wallet(),
         send_amount,
         fee,
         funding_policy: super::model::CovenantFundingPolicy::AdjustToSelection,
@@ -487,6 +488,7 @@ fn exact_funding_refuses_a_short_manual_selection_and_deposits_the_amount_asked_
     let build = |amount| {
         encode_from_utxos(
             CovenantPlanInput {
+                wallet: standard_wallet(),
                 send_amount: 10_000_000,
                 fee: 300_000,
                 funding_policy: CovenantFundingPolicy::Exact,
@@ -531,12 +533,13 @@ fn tagged_genesis_policy_observes_zero_send_and_exact_floor_boundaries() {
 
     let covenant_script = [0x51, 0xac];
     let change_script = [0x20, 0x01, 0xac];
-    let tagged_fee = DepositFeePolicy::new(0, true)
+    let tagged_fee = DepositFeePolicy::new(0, true, SignedInputShape::P2PK)
         .calculate(1)
         .expect("fee calculation");
     let make = |send_amount, tag_genesis, total| {
         encode_from_utxos(
             CovenantPlanInput {
+                wallet: standard_wallet(),
                 send_amount,
                 fee: 1,
                 funding_policy: super::model::CovenantFundingPolicy::AdjustToSelection,
@@ -562,7 +565,7 @@ fn tagged_genesis_policy_observes_zero_send_and_exact_floor_boundaries() {
         .unwrap_err()
         .contains("too small"));
 
-    let plain_fee = DepositFeePolicy::new(0, false)
+    let plain_fee = DepositFeePolicy::new(0, false, SignedInputShape::P2PK)
         .calculate(1)
         .expect("fee calculation");
     let zero_plain = make(0, false, plain_fee + 10_000_000).expect("plain zero send");
@@ -586,13 +589,14 @@ fn covenant_funding_policy_folds_only_opted_in_manual_sub_kip9_change() {
 
     let covenant_script = [0x51, 0xac];
     let change_script = [0x20, 0x01, 0xac];
-    let fee = DepositFeePolicy::new(0, false)
+    let fee = DepositFeePolicy::new(0, false, SignedInputShape::P2PK)
         .calculate(1)
         .expect("fee calculation");
     let total = fee + 15_000_000;
     let build = |policy| {
         encode_from_utxos(
             CovenantPlanInput {
+                wallet: standard_wallet(),
                 send_amount: 10_000_000,
                 fee: 1,
                 funding_policy: policy,
@@ -625,7 +629,8 @@ fn covenant_fee_shape_preserves_p2sh_accounting_and_overflow_checks() {
     use crate::transaction::mass::CovenantFeeShape;
 
     let plain = CovenantFeeShape {
-        p2pk_inputs: 1,
+        wallet_inputs: 1,
+        wallet_input: SignedInputShape::P2PK,
         redeem_bytes: 0,
         payload_bytes: 0,
         binding_bytes: 0,
@@ -633,7 +638,8 @@ fn covenant_fee_shape_preserves_p2sh_accounting_and_overflow_checks() {
     .calculate()
     .expect("plain fee");
     let p2sh = CovenantFeeShape {
-        p2pk_inputs: 1,
+        wallet_inputs: 1,
+        wallet_input: SignedInputShape::P2PK,
         redeem_bytes: 64,
         payload_bytes: 0,
         binding_bytes: 0,
@@ -644,7 +650,8 @@ fn covenant_fee_shape_preserves_p2sh_accounting_and_overflow_checks() {
 
     assert!(matches!(
         CovenantFeeShape {
-            p2pk_inputs: 0,
+            wallet_inputs: 0,
+            wallet_input: SignedInputShape::P2PK,
             redeem_bytes: u64::MAX,
             payload_bytes: 0,
             binding_bytes: 0,
@@ -655,7 +662,8 @@ fn covenant_fee_shape_preserves_p2sh_accounting_and_overflow_checks() {
 
     assert!(matches!(
         CovenantFeeShape {
-            p2pk_inputs: u64::MAX,
+            wallet_inputs: u64::MAX,
+            wallet_input: SignedInputShape::P2PK,
             redeem_bytes: 1,
             payload_bytes: 0,
             binding_bytes: 0,
@@ -665,7 +673,8 @@ fn covenant_fee_shape_preserves_p2sh_accounting_and_overflow_checks() {
     ));
     assert!(matches!(
         CovenantFeeShape {
-            p2pk_inputs: 20_000_000_000_000_000,
+            wallet_inputs: 20_000_000_000_000_000,
+            wallet_input: SignedInputShape::P2PK,
             redeem_bytes: 0,
             payload_bytes: 0,
             binding_bytes: 0,
@@ -675,7 +684,8 @@ fn covenant_fee_shape_preserves_p2sh_accounting_and_overflow_checks() {
     ));
     assert!(matches!(
         CovenantFeeShape {
-            p2pk_inputs: 0,
+            wallet_inputs: 0,
+            wallet_input: SignedInputShape::P2PK,
             redeem_bytes: 0,
             payload_bytes: 0,
             binding_bytes: u64::MAX,
@@ -685,7 +695,8 @@ fn covenant_fee_shape_preserves_p2sh_accounting_and_overflow_checks() {
     ));
     assert!(matches!(
         CovenantFeeShape {
-            p2pk_inputs: 0,
+            wallet_inputs: 0,
+            wallet_input: SignedInputShape::P2PK,
             redeem_bytes: 0,
             payload_bytes: u64::MAX,
             binding_bytes: 0,
@@ -741,5 +752,79 @@ fn change_fold_short_circuit_terms_are_independent() {
         ),
         Ok(selected),
         "change at the KIP-9 minimum is preserved rather than folded",
+    );
+}
+
+#[test]
+fn a_hidden_key_deposit_spends_whole_addresses_through_their_redeem_scripts() {
+    use super::{
+        builder::{encode_from_utxos, CovenantPlanInput},
+        model::{CovenantEncoding, CovenantFundingPolicy},
+    };
+    use crate::{
+        primitives::address::address_to_script_pubkey,
+        wallet::{
+            account::hidden_key::import_hidden_key_kpub,
+            derivation::kip22,
+            key::xpub::{derive_and_serialize_kip22_kpub, KPUB_MAX_LEN},
+        },
+    };
+
+    let seed = [0x52; 64];
+    let mut kpub = [0u8; KPUB_MAX_LEN];
+    let len = derive_and_serialize_kip22_kpub(&seed, &mut kpub).unwrap();
+    let wallet =
+        import_hidden_key_kpub(core::str::from_utf8(&kpub[..len]).unwrap(), "kaspa").unwrap();
+    let at = |address: &str, byte, amount| UtxoEntry {
+        script_public_key: address_to_script_pubkey(address).unwrap(),
+        ..utxo(byte, amount)
+    };
+    let busy = &wallet.receive_addresses[0];
+    let utxos = vec![
+        at(busy, 1, 30_000_000),
+        at(&wallet.receive_addresses[1], 2, 5_000_000),
+        at(busy, 3, 1_000_000),
+    ];
+    let covenant_script = [0x51, 0xac];
+    let change_script = address_to_script_pubkey(&wallet.change_addresses[0]).unwrap();
+    let wire = encode_from_utxos(
+        CovenantPlanInput {
+            wallet: &wallet,
+            send_amount: 10_000_000,
+            fee: 1,
+            funding_policy: CovenantFundingPolicy::AdjustToSelection,
+            utxo_indices_csv: "",
+            encoding: CovenantEncoding::Payload {
+                payload_hex: "",
+                tag_genesis: false,
+            },
+            covenant_script: &covenant_script,
+            change_script: &change_script,
+            payload: Some(&[]),
+        },
+        utxos,
+    )
+    .expect("hidden-key deposit");
+    let document = decode_covenant_wire(&wire);
+    let inputs = document[0]["inputs"].as_array().unwrap();
+    assert_eq!(inputs.len(), 2);
+    let account = kip22::derive_account_key(&seed, 0).unwrap();
+    let key = kip22::derive_address_key(&account, kip22::Chain::Receive, 0)
+        .unwrap()
+        .public_key_x_only()
+        .unwrap();
+    for input in inputs {
+        assert_eq!(
+            input["redeemScript"],
+            hex::encode(kip22::redeem_script(&key))
+        );
+        assert_eq!(input["sequence"], u64::MAX.to_string());
+    }
+
+    let fee = |shape| DepositFeePolicy::new(0, false, shape).calculate(2).unwrap();
+    // Two 35-byte redeem-script pushes at the minimum rate, with the 15% markup.
+    assert_eq!(
+        fee(SignedInputShape::HIDDEN_KEY) - fee(SignedInputShape::P2PK),
+        2 * 35 * crate::transaction::mass::MIN_STANDARD_FEE_RATE_SOMPI_PER_GRAM * 115 / 100
     );
 }

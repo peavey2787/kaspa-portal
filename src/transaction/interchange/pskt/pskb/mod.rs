@@ -5,6 +5,8 @@ mod model;
 #[cfg(feature = "std")]
 pub use encoder::encode_pskt_document;
 pub use encoder::{encode_covenant, encode_covenant_with_payload, encode_plan};
+#[cfg(feature = "std")]
+pub(crate) use json::derivation_proprietaries;
 pub use model::PskbOutput;
 
 /// The canonical JSON of a plain output paying `amount` to `script`.

@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::chain::utxo::UtxoEntry;
+use crate::transaction::builder::model::PlannedInput;
+use crate::transaction::interchange::pskt::pskb::derivation_proprietaries;
 pub use crate::transaction::model::CovenantExecution;
 
 /// Typed input description for browser-compatible PSKB planning.
@@ -56,6 +58,26 @@ impl PskbInputPlan {
             proprietaries: policy.proprietaries,
             min_time: policy.min_time,
             covenant_execution: policy.execution,
+        }
+    }
+
+    /// The input spending a wallet coin as the wallet's planner shaped it.
+    #[must_use]
+    pub fn wallet(input: &PlannedInput) -> Self {
+        Self {
+            utxo: input.utxo.clone(),
+            source_script_public_key: input.utxo.script_public_key.clone(),
+            sequence: input.sequence,
+            block_daa_score: input.utxo.block_daa_score,
+            sig_op_count: input.sig_op_count,
+            minimum_signatures: input.minimum_signatures.unwrap_or(1),
+            redeem_script: input.redeem_script.clone(),
+            proprietaries: match input.derivation_hint {
+                Some(hint) => derivation_proprietaries(Some(hint)),
+                None => Value::Array(Vec::new()),
+            },
+            min_time: input.min_time.or(Some(0)),
+            covenant_execution: input.covenant_execution,
         }
     }
 

@@ -16,34 +16,21 @@ pub fn encode_plan(plan: &UnsignedTransactionPlan) -> Result<String, String> {
     encode_document(plan.tx_version, &plan.inputs, &outputs, payload, false)
 }
 
-pub fn encode_covenant(
-    inputs: &[crate::primitives::utxo::UtxoEntry],
-    outputs: &[PskbOutput],
-) -> Result<String, String> {
-    let planned_inputs = inputs
-        .iter()
-        .cloned()
-        .map(crate::transaction::builder::model::PlannedInput::p2pk)
-        .collect::<Vec<_>>();
-    encode_document(1, &planned_inputs, outputs, None, true)
+pub fn encode_covenant(inputs: &[PlannedInput], outputs: &[PskbOutput]) -> Result<String, String> {
+    encode_document(1, inputs, outputs, None, true)
 }
 
 pub fn encode_covenant_with_payload(
-    inputs: &[crate::primitives::utxo::UtxoEntry],
+    inputs: &[PlannedInput],
     outputs: &[PskbOutput],
     payload: &[u8],
 ) -> Result<String, String> {
-    let planned_inputs = inputs
-        .iter()
-        .cloned()
-        .map(crate::transaction::builder::model::PlannedInput::p2pk)
-        .collect::<Vec<_>>();
     let tx_version = if outputs.iter().any(|output| output.covenant.is_some()) {
         1
     } else {
         0
     };
-    encode_document(tx_version, &planned_inputs, outputs, Some(payload), true)
+    encode_document(tx_version, inputs, outputs, Some(payload), true)
 }
 
 fn encode_document(

@@ -22,12 +22,12 @@ export async function wasm_offline_transaction(page, fixture, standardNetwork, c
       '300000',
       utxoJson,
     );
-    const kip22Planned = transaction.planKip22Payment(
-      JSON.stringify([fixture.transaction.kip22Coin]),
+    const hiddenPlanned = transaction.planFromUtxos(
+      JSON.stringify(fixture.wallet.hiddenWallet),
       fixture.transaction.destination,
       '100000000',
       '300000',
-      Uint8Array.from(fixture.transaction.kip22ChangeXonly.match(/../g).map((x) => Number.parseInt(x, 16))),
+      JSON.stringify([fixture.transaction.hiddenUtxo]),
     );
     const withPayload = transaction.setPayload(planned, payload);
     const lane = transaction.setTxLane(planned, '00'.repeat(20), '7', 1, payload);
@@ -112,6 +112,7 @@ export async function wasm_offline_transaction(page, fixture, standardNetwork, c
     })));
     const topup = JSON.parse(covenantPskb.planGlobalThreadTopup(JSON.stringify({
       threadUtxo: thread,
+      wallet: fixture.wallet.wallet,
       walletUtxos: [walletTopup],
       covenantScriptPublicKeyHex: 'aabb',
       redeemScriptHex: '51ac',
@@ -121,7 +122,7 @@ export async function wasm_offline_transaction(page, fixture, standardNetwork, c
     })));
 
     return {
-      kip22Planned,
+      hiddenPlanned,
       planned,
       withPayload,
       lane,
@@ -140,7 +141,7 @@ export async function wasm_offline_transaction(page, fixture, standardNetwork, c
   }, { fixture, standardNetwork, covenantNetwork, standardPrefix: addressPrefix(standardNetwork) });
 
   expect(result.planned).toBe(fixture.transaction.planned);
-  expect(result.kip22Planned).toBe(fixture.transaction.kip22Planned);
+  expect(result.hiddenPlanned).toBe(fixture.transaction.hiddenPlanned);
   expect(result.withPayload).toBe(fixture.transaction.withPayload);
   expect(result.lane).toBe(fixture.transaction.lane);
   expect(result.analysis).toEqual(fixture.transaction.analysis);

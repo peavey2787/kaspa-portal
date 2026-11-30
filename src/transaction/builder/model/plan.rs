@@ -14,11 +14,12 @@ pub struct UnsignedTransactionPlan {
 }
 
 impl UnsignedTransactionPlan {
+    /// A version-0 plan without a payload.
     #[must_use]
-    pub fn standard(inputs: Vec<UtxoEntry>, outputs: Vec<PlannedOutput>) -> Self {
+    pub fn new(inputs: Vec<PlannedInput>, outputs: Vec<PlannedOutput>) -> Self {
         Self {
             tx_version: 0,
-            inputs: inputs.into_iter().map(PlannedInput::p2pk).collect(),
+            inputs,
             outputs,
             payload: Vec::new(),
         }
@@ -31,14 +32,12 @@ impl UnsignedTransactionPlan {
         redeem_script: &[u8],
         sig_op_count: u8,
     ) -> Self {
-        Self {
-            tx_version: 0,
-            inputs: inputs
+        Self::new(
+            inputs
                 .into_iter()
                 .map(|utxo| PlannedInput::p2sh_multisig(utxo, redeem_script, sig_op_count))
                 .collect(),
             outputs,
-            payload: Vec::new(),
-        }
+        )
     }
 }

@@ -4,10 +4,10 @@ use crate::{
     primitives::numeric::ceil_to_u64,
     transaction::builder::{
         model::{PlannedOutput, UnsignedTransactionPlan},
-        planning::amounts,
+        planning::{amounts, wallet_coins::with_address_siblings},
         selection::select_explicit,
     },
-    transaction::interchange::pskt::pskb,
+    transaction::{interchange::pskt::pskb, mass::SignedInputShape},
     wallet::account::WalletData,
 };
 
@@ -96,7 +96,8 @@ pub async fn create_send_selected(
     client: &NetworkClient,
 ) -> Result<String, String> {
     let prepared = prepare_send(wallet, destination, amount, fee)?;
-    let selected = select_explicit(wallet_utxos(wallet, client).await?, indices)?;
+    let utxos = wallet_utxos(wallet, client).await?;
+    let selected = with_address_siblings(wallet, select_explicit(utxos.clone(), indices)?, &utxos);
     let pricing = SendPricing {
         payload: &[],
         fee_rate: planner_fee_rate(client).await?,
@@ -114,7 +115,8 @@ pub async fn create_consolidation(
 }
 
 /// Build a send from caller-chosen UTXOs without a node, priced at the
-/// default planner feerate.
+/// default planner feerate. A hidden-key wallet's caller passes every coin at
+/// each address it spends from, since only it knows the wallet's coins.
 pub fn create_pskb_with_utxos(
     wallet: &WalletData,
     destination: &str,
@@ -212,18 +214,42 @@ pub(super) fn validate_recipient_amount(amount: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// Estimate the fee a single-recipient send of `amount` from `selected`
-/// needs at `fee_rate`, accounting for the storage mass of its change (or
-/// the whole remainder, once that change is storage-dust).
+/// The parts of a send its fee estimate prices: the payment, the requested
+/// floor, the payload, the output scripts and how each input is signed.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SendShape<'a> {
+    pub(super) amount: u64,
+    pub(super) requested_fee: u64,
+    pub(super) payload_len: usize,
+    pub(super) output_script_lengths: &'a [usize],
+    pub(super) input_shape: SignedInputShape,
+}
+
+/// The rate and shape a transaction's mass fee is priced at.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MassPricing {
+    pub(super) input_shape: SignedInputShape,
+    pub(super) payload_len: usize,
+    pub(super) fee_rate: u64,
+    pub(super) minimum_fee: u64,
+}
+
+/// Estimate the fee a single-recipient send from `selected` needs at
+/// `fee_rate`, accounting for the storage mass of its change (or the whole
+/// remainder, once that change is storage-dust).
 pub(super) fn storage_mass_fee(
     selected: &[UtxoEntry],
     selected_total: u64,
-    amount: u64,
-    requested_fee: u64,
-    payload_len: usize,
-    output_script_lengths: &[usize],
+    shape: SendShape<'_>,
     fee_rate: u64,
 ) -> Result<u64, String> {
+    let SendShape {
+        amount,
+        requested_fee,
+        payload_len,
+        output_script_lengths,
+        input_shape,
+    } = shape;
     // Each pass lowers the change (raising its storage mass) until the fee
     // stops rising or the change turns into storage-dust; near that boundary
     // the steps shrink, so allow a generous (cheap, arithmetic-only) bound.
@@ -243,6 +269,12 @@ pub(super) fn storage_mass_fee(
         .checked_sub(amount)
         .ok_or_else(|| "Selected value is below payment amount".to_string())?;
     let mut fee = minimum_fee;
+    let pricing = MassPricing {
+        input_shape,
+        payload_len,
+        fee_rate,
+        minimum_fee,
+    };
 
     for _ in 0..MAX_FEE_PASSES {
         if fee > available_fee {
@@ -253,14 +285,11 @@ pub(super) fn storage_mass_fee(
         if amounts::is_dust(change) {
             let required_no_change = required_mass_fee(
                 &inputs,
-                selected.len(),
                 &[(amount, 1u64)],
                 output_script_lengths
                     .get(..1)
                     .ok_or_else(|| "missing output script length for fee estimate".to_string())?,
-                payload_len,
-                fee_rate,
-                minimum_fee,
+                pricing,
             )?;
 
             // Omitting dust change means the complete input-minus-payment remainder
@@ -279,12 +308,9 @@ pub(super) fn storage_mass_fee(
             .ok_or_else(|| "missing output script length for fee estimate".to_string())?;
         let required_fee = required_mass_fee(
             &inputs,
-            selected.len(),
             &[(amount, 1u64), (change, 1u64)],
             script_lengths,
-            payload_len,
-            fee_rate,
-            minimum_fee,
+            pricing,
         )?;
         if required_fee <= fee {
             return Ok(fee);
@@ -295,29 +321,31 @@ pub(super) fn storage_mass_fee(
     Err("payload-aware storage-mass fee calculation did not converge".into())
 }
 
+/// The fee `inputs` paying `outputs` need: the larger of their compute and
+/// KIP-9 storage mass at the feerate, and never below the minimum fee.
 pub(super) fn required_mass_fee(
     inputs: &[(u64, u64)],
-    input_count: usize,
     outputs: &[(u64, u64)],
     output_script_lengths: &[usize],
-    payload_len: usize,
-    fee_rate: u64,
-    minimum_fee: u64,
+    pricing: MassPricing,
 ) -> Result<u64, String> {
     if output_script_lengths.len() != outputs.len() {
         return Err("missing output script length for fee estimate".into());
     }
-    let effective_fee_rate =
-        fee_rate.max(crate::transaction::mass::MIN_STANDARD_FEE_RATE_SOMPI_PER_GRAM);
-    let (non_contextual_fee, _, _) = crate::transaction::mass::estimate_non_contextual_fee(
-        input_count,
-        output_script_lengths,
-        payload_len,
-        effective_fee_rate,
-    )?;
+    let effective_fee_rate = pricing
+        .fee_rate
+        .max(crate::transaction::mass::MIN_STANDARD_FEE_RATE_SOMPI_PER_GRAM);
+    let (non_contextual_fee, _, _) =
+        crate::transaction::mass::estimate_non_contextual_fee_for_shape(
+            pricing.input_shape,
+            inputs.len(),
+            output_script_lengths,
+            pricing.payload_len,
+            effective_fee_rate,
+        )?;
     let storage_mass = amounts::storage_mass_estimate(inputs, outputs)?;
     let storage_fee = storage_mass
         .checked_mul(effective_fee_rate)
         .ok_or_else(|| "Estimated storage fee exceeds supported range".to_string())?;
-    Ok(non_contextual_fee.max(storage_fee).max(minimum_fee))
+    Ok(non_contextual_fee.max(storage_fee).max(pricing.minimum_fee))
 }

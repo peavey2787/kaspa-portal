@@ -10,9 +10,9 @@ use kaspa_portal::{
     primitives::NetworkId,
     transaction::{
         builder::{
-            kip22::{encode_spend, Kip22Coin},
-            CovenantBuildRequest, CovenantEncoding, CovenantFundingPolicy,
-            MultisigConsolidationRequest, PskbOutputPlan,
+            planning::wallet_coins::wallet_inputs, CovenantBuildRequest, CovenantEncoding,
+            CovenantFundingPolicy, MultisigConsolidationRequest, PskbGlobalPlan, PskbInputPlan,
+            PskbOutputPlan, PskbPlan,
         },
         consensus::ConsensusTransaction,
         interchange::{
@@ -25,9 +25,9 @@ use kaspa_portal::{
         model::{SigHashType, Transaction},
     },
     wallet::{
-        derivation::kip22,
         key::xpub::{
-            import_xprv_with_metadata, serialize_account_kpub, ImportedAccountXprv, KPUB_MAX_LEN,
+            derive_and_serialize_kip22_kpub, import_xprv_with_metadata, serialize_account_kpub,
+            ImportedAccountXprv, KPUB_MAX_LEN,
         },
         multisig::{build_redeem_script, MultisigDescriptor},
     },
@@ -281,11 +281,12 @@ async fn assert_funded_balance(
     );
 }
 
-/// The chain must accept a spend from a KIP-22 address, and the output must
-/// reveal nothing about the key until that spend.
+/// A hidden-key (KIP-22) wallet watched by its account kpub must spend through
+/// the standard planner and get its change back at a hidden-key address the
+/// chain also accepts a spend from, and its outputs must reveal no key.
 #[tokio::test]
 #[ignore = "Funded standard-network E2E: requires KASPA_PORTAL_E2E_XPRV with funds on the configured standard network"]
-async fn rust_funded_kip22_spend() {
+async fn rust_funded_hidden_key_spend() {
     const KIP22_SEED: [u8; 64] = [0x73; 64];
     let network = standard_network();
     let network_name = standard_network_name();
@@ -300,12 +301,13 @@ async fn rust_funded_kip22_spend() {
     let (imported, wallet) = funded_wallet(&portal);
     assert_funded_balance(&portal, &wallet).await;
 
-    let account = kip22::derive_account_key(&KIP22_SEED, 0).expect("KIP-22 account");
-    let xonly = kip22::derive_address_key(&account, kip22::Chain::Receive, 0)
-        .expect("KIP-22 address key")
-        .public_key_x_only()
-        .expect("KIP-22 public key");
-    let address = kip22::address(&xonly, network.address_prefix());
+    let mut encoded = [0u8; KPUB_MAX_LEN];
+    let len = derive_and_serialize_kip22_kpub(&KIP22_SEED, &mut encoded).expect("KIP-22 kpub");
+    let hidden = portal
+        .wallet()
+        .import_hidden_key_kpub(std::str::from_utf8(&encoded[..len]).expect("KIP-22 kpub text"))
+        .expect("hidden-key wallet");
+    let address = hidden.receive_addresses[0].clone();
 
     let (funding_wire, _, _) = plan_signed_send_with_adaptive_fee(
         &portal,
@@ -320,27 +322,15 @@ async fn rust_funded_kip22_spend() {
     let tx = portal.transaction();
     let funding = tx.finalize(&funding_wire).expect("finalize KIP-22 funding");
     let funding_txid = broadcast_consensus(&portal, &funding, &address).await;
+    let coin = output_of(&portal, &address, &funding_txid).await;
+    let xonly = hex::decode(&hidden.receive_keys[0]).expect("hidden key hex");
+    assert!(!coin
+        .script_public_key
+        .windows(32)
+        .any(|part| part == xonly.as_slice()));
 
-    let utxos = portal
-        .chain()
-        .expect("chain")
-        .utxos(&address)
-        .await
-        .expect("KIP-22 UTXOs");
-    let coin = utxos
-        .into_iter()
-        .find(|entry| entry.tx_id == funding_txid)
-        .expect("KIP-22 funding output");
-    assert!(!coin.script_public_key.windows(32).any(|part| part == xonly));
-    let coin = Kip22Coin { utxo: coin, xonly };
-
-    // Pay half away, then sweep the change: the change must be spendable too.
-    let account_key = kip22::derive_account_key(&KIP22_SEED, 0).expect("KIP-22 account");
-    let change_xonly = kip22::derive_address_key(&account_key, kip22::Chain::Change, 0)
-        .expect("KIP-22 change key")
-        .public_key_x_only()
-        .expect("KIP-22 change public key");
-    let change_address = kip22::address(&change_xonly, network.address_prefix());
+    // Pay half away: the change returns to the wallet's hidden-key change address.
+    let change_address = hidden.change_addresses[0].clone();
     let destination = wallet.receive_addresses[1].as_str();
     let payment_txid = spend_kip22(
         &portal,
@@ -348,37 +338,54 @@ async fn rust_funded_kip22_spend() {
         &KIP22_SEED,
         &change_address,
         |fee| {
-            tx.plan_kip22_payment(
-                std::slice::from_ref(&coin),
+            tx.plan_from_utxos(
+                &hidden,
                 destination,
-                coin.utxo.amount / 2,
+                coin.amount / 2,
                 fee,
-                &change_xonly,
+                vec![coin.clone()],
             )
-            .expect("KIP-22 payment")
+            .expect("hidden-key payment")
         },
     )
     .await;
 
-    let change = portal
-        .chain()
-        .expect("chain")
-        .utxos(&change_address)
-        .await
-        .expect("KIP-22 change UTXOs")
-        .into_iter()
-        .find(|entry| entry.tx_id == payment_txid)
-        .expect("KIP-22 change output");
-    let change = Kip22Coin {
-        utxo: change,
-        xonly: change_xonly,
-    };
+    // Sweep the change back: the change must be spendable too.
+    let change = output_of(&portal, &change_address, &payment_txid).await;
+    let change_input = wallet_inputs(&hidden, vec![change.clone()])
+        .expect("hidden-key change input")
+        .remove(0);
     let destination_script = address_to_script_pubkey(destination).expect("destination script");
     spend_kip22(&portal, &network_name, &KIP22_SEED, destination, |fee| {
-        let output = PskbOutputPlan::plain(change.utxo.amount - fee, &destination_script);
-        encode_spend(std::slice::from_ref(&change), vec![output]).expect("KIP-22 sweep")
+        tx.pskb()
+            .encode(&PskbPlan {
+                global: PskbGlobalPlan::standard(),
+                inputs: vec![PskbInputPlan::wallet(&change_input)],
+                outputs: vec![PskbOutputPlan::plain(
+                    change.amount - fee,
+                    &destination_script,
+                )],
+            })
+            .expect("hidden-key sweep")
     })
     .await;
+}
+
+/// The output of `txid` at `address`.
+async fn output_of(
+    portal: &KaspaPortal,
+    address: &str,
+    txid: &str,
+) -> kaspa_portal::chain::utxo::UtxoEntry {
+    portal
+        .chain()
+        .expect("chain")
+        .utxos(address)
+        .await
+        .expect("hidden-key UTXOs")
+        .into_iter()
+        .find(|entry| entry.tx_id == txid)
+        .expect("hidden-key output")
 }
 
 /// Sign and broadcast the wire `plan` builds, raising the fee until it suffices.

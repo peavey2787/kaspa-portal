@@ -92,12 +92,54 @@ Native `NetworkApi` calls share one persistent WebSocket per Portal transport. N
 | `import_kpub` | `kpub: &str` | `Result<WalletData>` |
 | `import_kpub_raw` | `payload: &[u8]` | `Result<WalletData>` |
 | `extend_addresses` | `wallet: &WalletData`, `receive: u32`, `change: u32` | `Result<WalletData>` |
-| `kip22_addresses` | `kpub: &str`, `chain: Chain`, `start: u32`, `count: u32` | `Result<Vec<Kip22Address>>` |
+| `import_hidden_key_kpub` | `kpub: &str` | `Result<WalletData>` |
+| `import_hidden_key_kpub_raw` | `payload: &[u8]` | `Result<WalletData>` |
+| `import_hidden_key_batch` | `batch: &HiddenKeyBatch` | `Result<WalletData>` |
+| `append_hidden_key_batch` | `wallet: &WalletData`, `batch: &HiddenKeyBatch` | `Result<WalletData>` |
 | `utxos` | `wallet: &WalletData` | `async Result<Vec<UtxoEntry>>` |
 | `balance` | `wallet: &WalletData` | `async Result<BalanceInfo>` |
 | `mnemonic_12_from_entropy` | `entropy: &[u8; 16]` | `Mnemonic12` |
 | `mnemonic_24_from_entropy` | `entropy: &[u8; 32]` | `Mnemonic24` |
 | `prefix` | none | `&str` |
+
+`WalletData.format` is `Standard` (P2PK addresses) or `HiddenKey` (KIP-22
+P2SH addresses over `<P> OP_CHECKSIG` at `m/22'/111111'/0'/change/index`).
+A KIP-22 account kpub has the same encoding as a standard kpub, so the import
+call, not the key, states the format. A hidden-key wallet holds the x-only
+key behind each address in `receive_keys` and `change_keys`.
+
+- `import_hidden_key_kpub` derives 20 addresses per chain from the KIP-22
+  account kpub. That kpub reveals every key in the account, so a signer
+  exports it only behind an explicit warning.
+- `import_hidden_key_batch` starts a wallet from a `HiddenKeyBatch` the signer
+  exports instead: `{account_id, receive_start, receive_keys, change_start,
+  change_keys}`, with each key 32-byte x-only hex. It reveals only the keys it
+  lists. Both chains start at 0, and the batch needs at least one receive key.
+- `append_hidden_key_batch` continues each chain from a later batch of the
+  same account. A non-empty chain must start exactly at the number of
+  addresses the wallet holds.
+- `extend_addresses` refuses a batch-watched wallet, since only its signer
+  can derive more keys.
+
+`WalletData::owned_scripts` maps each address script to its chain, index and,
+for a hidden-key wallet, its key. It refuses a stored key that does not
+produce its address.
+
+Every planner that spends wallet coins (`plan_send*`, `plan_selected_send`,
+`plan_consolidation`, `plan_from_utxos`, `plan_covenant*`, and the
+global-thread top-up) goes through `transaction::builder::planning::wallet_coins`:
+
+- A hidden-key coin is spent through its redeem script, and its input carries
+  a `kassignerDerivation` hint that lets the signer derive the key in one step.
+- Mass is priced at the 101-byte hidden-key signature script.
+- Change returns to the wallet's next hidden-key change address, and a
+  hidden-key consolidation merges into that address rather than a receive
+  address.
+- The first spend from an address reveals its key, so every coin at that
+  address is spent together. Automatic selection ends on whole addresses,
+  even past the input limit. Manual and covenant selection add the address's
+  other coins.
+- A coin at an address the wallet does not hold is refused.
 
 ## Transaction API
 
@@ -115,7 +157,6 @@ Native `NetworkApi` calls share one persistent WebSocket per Portal transport. N
 | `plan_covenant` | `request: CovenantBuildRequest<'_>` | `async Result<String>` |
 | `plan_covenant_with_binding` | `request: CovenantBuildRequest<'_>` | `async Result<(String, Option<[u8; 32]>)>` |
 | `plan_from_utxos` | `wallet: &WalletData`, `destination: &str`, `amount: u64`, `fee: u64`, `utxos: Vec<UtxoEntry>` | `Result<String>` |
-| `plan_kip22_payment` | `coins: &[Kip22Coin]`, `destination: &str`, `amount: u64`, `fee: u64`, `change_xonly: &[u8; 32]` | `Result<String>` |
 | `set_payload` | `wire_hex: &str`, `payload: &[u8]` | `Result<String>` |
 | `set_tx_lane` | `wire_hex: &str`, `subnetwork_id_hex: &str`, `gas: u64`, `transaction_version: u16`, `payload: &[u8]` | `Result<String>` |
 | `analyze` | `wire_hex: &str` | `async Result<TransactionAnalysis>` |
@@ -210,7 +251,7 @@ When a computed fee makes the would-be change output dust, Portal omits that cha
 `GlobalThreadTopupRequest` fields:
 
 - `thread_utxo: UtxoEntry`
-- `wallet_utxos: &[UtxoEntry]`
+- `wallet_inputs: &[PlannedInput]` (from `wallet_coins::wallet_inputs`)
 - `covenant_script_public_key: &[u8]`
 - `redeem_script: &[u8]`
 - `covenant_id: &[u8; 32]`
@@ -466,6 +507,10 @@ Decoded transaction lookup includes the transaction payload together with transa
 | `importKpub(kpub)` | canonical kpub string | wallet JSON |
 | `importKpubRaw(payload)` | raw kpub bytes | wallet JSON |
 | `extendAddresses(walletJson, receive, change)` | wallet JSON and two `u32` counts | wallet JSON |
+| `importHiddenKeyKpub(kpub)` | canonical KIP-22 account kpub string | hidden-key wallet JSON |
+| `importHiddenKeyKpubRaw(payload)` | raw KIP-22 account kpub bytes | hidden-key wallet JSON |
+| `importHiddenKeyBatch(batchJson)` | `HiddenKeyBatch` JSON | hidden-key wallet JSON |
+| `appendHiddenKeyBatch(walletJson, batchJson)` | hidden-key wallet JSON and a later `HiddenKeyBatch` JSON | hidden-key wallet JSON |
 | `utxos(walletJson)` | wallet JSON | `Promise<string>` UTXO JSON |
 | `balance(walletJson)` | wallet JSON | `Promise<string>` balance JSON |
 | `mnemonic12FromEntropy(entropy)` | 16-byte `Uint8Array` | mnemonic JSON containing indices, words, and phrase |
@@ -507,7 +552,7 @@ Decoded transaction lookup includes the transaction payload together with transa
 | `encodeDocument(documentJson)` | PSKB document JSON | encoded wire string |
 | `planSweep(...)` | UTXO JSON, source/destination script hex, send amount decimal, global plan JSON, input-policy JSON | `PskbPlan` JSON |
 | `planGlobalThreadWithdrawal(requestJson)` | `{threadUtxos, covenantScriptPublicKeyHex, destinationScriptPublicKeyHex, redeemScriptHex, covenantIdHex, withdrawalSompi, feeSompi, csvSequence, policy}` | withdrawal-plan JSON |
-| `planGlobalThreadTopup(requestJson)` | `{threadUtxo, walletUtxos, covenantScriptPublicKeyHex, redeemScriptHex, covenantIdHex, feeSompi, policy}` | top-up-plan JSON |
+| `planGlobalThreadTopup(requestJson)` | `{threadUtxo, wallet, walletUtxos, covenantScriptPublicKeyHex, redeemScriptHex, covenantIdHex, feeSompi, policy}` | top-up-plan JSON |
 
 ### `KaspaContract`
 

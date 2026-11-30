@@ -5,6 +5,8 @@ mod change;
 mod multisig;
 #[cfg(feature = "std")]
 mod standard;
+#[cfg(feature = "std")]
+pub mod wallet_coins;
 
 #[cfg(feature = "std")]
 pub use change::calculate_change;

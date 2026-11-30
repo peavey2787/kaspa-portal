@@ -1,5 +1,6 @@
 use alloc::{boxed::Box, vec::Vec};
 
+use crate::transaction::model::Derivation;
 use crate::wallet::derivation::{bip32, kip22};
 
 const MAX_SEED_SLOTS: usize = 8;
@@ -136,15 +137,35 @@ impl SigningContext {
     }
 
     /// Find the KIP-22 key in account 0 behind a redeem script's public key.
+    /// A hint names the exact chain and index, so a wallet past the scan depth
+    /// still signs; the hinted key must still produce `target_xonly`.
     pub(super) fn kip22_material(
         &self,
         seed_index: usize,
         target_xonly: &[u8; 32],
+        hint: Option<Derivation>,
     ) -> Option<SigningKeyMaterial> {
-        Self::scanned_material(
-            self.kip22_account_keys.get(seed_index)?.as_ref()?,
-            target_xonly,
-        )
+        let account = self.kip22_account_keys.get(seed_index)?.as_ref()?;
+        match hint {
+            Some(hint) => Self::hinted_kip22_material(account, hint, target_xonly),
+            None => Self::scanned_material(account, target_xonly),
+        }
+    }
+
+    fn hinted_kip22_material(
+        account: &bip32::ExtendedPrivKey,
+        hint: Derivation,
+        target_xonly: &[u8; 32],
+    ) -> Option<SigningKeyMaterial> {
+        let chain = kip22::Chain::from_branch(hint.branch)?;
+        let key = kip22::derive_address_key(account, chain, hint.index).ok()?;
+        if &key.public_key_x_only().ok()? != target_xonly {
+            return None;
+        }
+        Some(SigningKeyMaterial {
+            private_key: *key.private_key_bytes(),
+            compressed_public_key: key.public_key_compressed().ok()?,
+        })
     }
 
     fn scanned_material(

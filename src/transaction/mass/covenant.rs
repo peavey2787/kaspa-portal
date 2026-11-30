@@ -1,17 +1,19 @@
 //! Fee estimates for covenant-shaped transactions.
 
 use super::{
-    MASS_PER_SCRIPT_PUBLIC_KEY_BYTE, MASS_PER_SIG_OP, MASS_PER_TX_BYTE, MAX_STORAGE_MASS,
-    MIN_STANDARD_FEE_RATE_SOMPI_PER_GRAM,
+    SignedInputShape, MASS_PER_SCRIPT_PUBLIC_KEY_BYTE, MASS_PER_SIG_OP, MASS_PER_TX_BYTE,
+    MAX_STORAGE_MASS, MIN_STANDARD_FEE_RATE_SOMPI_PER_GRAM,
 };
 
-/// Transaction shape priced by the covenant fee estimate: P2PK funding
+/// Transaction shape priced by the covenant fee estimate: wallet funding
 /// inputs, at most one P2SH covenant input carrying `redeem_bytes`, a
 /// covenant output with `binding_bytes` of covenant binding, a P2PK change
 /// output and `payload_bytes` of payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CovenantFeeShape {
-    pub p2pk_inputs: u64,
+    /// Inputs spending the wallet's own coins, each signed as `wallet_input`.
+    pub wallet_inputs: u64,
+    pub wallet_input: SignedInputShape,
     pub redeem_bytes: u64,
     pub payload_bytes: u64,
     pub binding_bytes: u64,
@@ -23,7 +25,7 @@ impl CovenantFeeShape {
         const FEE_MARKUP_PERCENT: u64 = 115;
         const MINIMUM_FEE: u64 = 100_000;
         const BASE_TRANSACTION_BYTES: u64 = 46;
-        const PER_P2PK_INPUT_BYTES: u64 = 45 + 66 + 4;
+        const WALLET_INPUT_FIXED_BYTES: u64 = 45 + 4;
         const P2SH_INPUT_FIXED_BYTES: u64 = 118;
         const COVENANT_OUTPUT_BYTES: u64 = 35;
         const CHANGE_OUTPUT_BYTES: u64 = 43;
@@ -31,13 +33,16 @@ impl CovenantFeeShape {
         const SCRIPT_PUBLIC_KEY_MASS: u64 = (35 + 34) * MASS_PER_SCRIPT_PUBLIC_KEY_BYTE;
 
         let has_p2sh_input = self.redeem_bytes > 0;
-        let input_count = self
-            .p2pk_inputs
+        let wallet_sig_ops = self
+            .wallet_inputs
+            .checked_mul(u64::from(self.wallet_input.sig_op_count))
+            .ok_or_else(|| "Covenant fee input-count overflow".to_string())?;
+        let sig_op_count = wallet_sig_ops
             .checked_add(u64::from(has_p2sh_input))
             .ok_or_else(|| "Covenant fee input-count overflow".to_string())?;
-        let p2pk_bytes = self
-            .p2pk_inputs
-            .checked_mul(PER_P2PK_INPUT_BYTES)
+        let wallet_bytes = WALLET_INPUT_FIXED_BYTES
+            .checked_add(self.wallet_input.signature_script_len)
+            .and_then(|bytes| bytes.checked_mul(self.wallet_inputs))
             .ok_or_else(|| "Covenant fee input-byte estimate overflow".to_string())?;
         let p2sh_bytes = P2SH_INPUT_FIXED_BYTES
             .checked_add(self.redeem_bytes)
@@ -47,14 +52,14 @@ impl CovenantFeeShape {
             .checked_add(self.binding_bytes)
             .ok_or_else(|| "Covenant fee output-byte estimate overflow".to_string())?;
         let estimated_transaction_bytes = BASE_TRANSACTION_BYTES
-            .checked_add(p2pk_bytes)
+            .checked_add(wallet_bytes)
             .and_then(|value| value.checked_add(p2sh_bytes))
             .and_then(|value| value.checked_add(covenant_output_bytes))
             .and_then(|value| value.checked_add(CHANGE_OUTPUT_BYTES))
             .and_then(|value| value.checked_add(self.payload_bytes))
             .and_then(|value| value.checked_add(FRAMING_BYTES))
             .ok_or_else(|| "Covenant transaction-byte estimate overflow".to_string())?;
-        let signature_operation_mass = input_count
+        let signature_operation_mass = sig_op_count
             .checked_mul(MASS_PER_SIG_OP)
             .ok_or_else(|| "Covenant signature-operation mass overflow".to_string())?;
         let compute_mass = estimated_transaction_bytes

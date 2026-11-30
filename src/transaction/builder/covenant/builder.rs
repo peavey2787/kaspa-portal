@@ -7,7 +7,11 @@ use crate::{
     contract::covenant::identity,
     network::{self, client::NetworkClient},
     primitives::address,
-    transaction::interchange::pskt,
+    transaction::{
+        builder::planning::wallet_coins::{wallet_input_shape, wallet_inputs},
+        interchange::pskt,
+    },
+    wallet::account::WalletData,
 };
 
 const MIN_GENESIS_SOMPI: u64 = 10_000_000;
@@ -19,6 +23,7 @@ pub(super) struct PreparedRequest {
 }
 
 pub(crate) struct CovenantPlanInput<'a> {
+    pub(crate) wallet: &'a WalletData,
     pub(crate) send_amount: u64,
     pub(crate) fee: u64,
     pub(crate) funding_policy: CovenantFundingPolicy,
@@ -62,6 +67,7 @@ pub async fn build_with_binding(
     let utxos = network::queries::utxos::fetch_for_addresses(client, &addresses).await?;
     encode_from_utxos_with_binding(
         CovenantPlanInput {
+            wallet: request.wallet,
             send_amount: request.send_amount,
             fee: request.fee,
             funding_policy: request.funding_policy,
@@ -121,6 +127,7 @@ fn select_plan(
     let fee_policy = DepositFeePolicy::new(
         input.payload.map_or(0, |payload| payload.len() as u64),
         input.encoding.tag_genesis(),
+        wallet_input_shape(input.wallet),
     );
     let selection::SelectionResult {
         selected,
@@ -129,6 +136,7 @@ fn select_plan(
         target,
         used_manual_selection,
     } = selection::select(
+        input.wallet,
         utxos,
         input.send_amount,
         input.fee,
@@ -296,18 +304,17 @@ fn encode_plan(
     outputs: &[pskt::pskb::PskbOutput],
     binding: Option<(u16, [u8; 32])>,
 ) -> Result<String, String> {
+    let inputs = wallet_inputs(input.wallet, plan.selected.clone())?;
     match input.encoding {
         CovenantEncoding::Payload { .. } => {
             let payload = input
                 .payload
                 .ok_or("Covenant payload encoding requires payload bytes".to_string())?;
-            let encoded =
-                pskt::pskb::encode_covenant_with_payload(&plan.selected, outputs, payload)?;
-            Ok(encoded)
+            pskt::pskb::encode_covenant_with_payload(&inputs, outputs, payload)
         }
         CovenantEncoding::BoundGenesis => {
             binding.ok_or("Bound genesis encoding requires a covenant binding".to_string())?;
-            pskt::pskb::encode_covenant(&plan.selected, outputs)
+            pskt::pskb::encode_covenant(&inputs, outputs)
         }
     }
 }

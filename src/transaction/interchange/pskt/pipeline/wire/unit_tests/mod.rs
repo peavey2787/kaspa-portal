@@ -69,7 +69,7 @@ fn derivation_hint_covers_absent_shape_branch_and_index_boundaries() {
 fn standard_pskb(inputs: u8) -> String {
     use crate::{
         chain::utxo::UtxoEntry,
-        transaction::builder::model::{PlannedOutput, UnsignedTransactionPlan},
+        transaction::builder::model::{PlannedInput, PlannedOutput, UnsignedTransactionPlan},
     };
     let utxos = (0..inputs)
         .map(|index| UtxoEntry {
@@ -80,8 +80,9 @@ fn standard_pskb(inputs: u8) -> String {
             block_daa_score: 1,
             covenant_id: None,
         })
+        .map(PlannedInput::p2pk)
         .collect();
-    crate::transaction::interchange::pskt::pskb::encode_plan(&UnsignedTransactionPlan::standard(
+    crate::transaction::interchange::pskt::pskb::encode_plan(&UnsignedTransactionPlan::new(
         utxos,
         vec![PlannedOutput::new(40_000_000, vec![0x21; 34])],
     ))

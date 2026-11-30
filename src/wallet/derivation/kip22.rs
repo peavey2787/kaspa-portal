@@ -34,6 +34,16 @@ impl Chain {
             Self::Change => 1,
         }
     }
+
+    /// The chain a derivation hint's branch names: 0 receive, 1 change.
+    #[must_use]
+    pub const fn from_branch(branch: u8) -> Option<Self> {
+        match branch {
+            0 => Some(Self::Receive),
+            1 => Some(Self::Change),
+            _ => None,
+        }
+    }
 }
 
 /// `<P> OP_CHECKSIG`, byte-identical to a P2PK script over the same key.
@@ -100,6 +110,21 @@ pub fn find_owned_script(
         }
     }
     None
+}
+
+/// Whether `script_public_key` is this account's P2SH script at exactly
+/// `chain`/`index`. A signer checks a host's change hint with one derivation
+/// instead of a scan, so change past [`OWNERSHIP_SCAN_DEPTH`] is still recognized.
+#[must_use]
+pub fn is_owned_script_at(
+    account: &ExtendedPrivKey,
+    chain: Chain,
+    index: u32,
+    script_public_key: &[u8],
+) -> bool {
+    derive_address_key(account, chain, index)
+        .and_then(|key| key.public_key_x_only())
+        .is_ok_and(|xonly| p2sh_script(&redeem_script_hash(&xonly)).as_slice() == script_public_key)
 }
 
 #[cfg(test)]

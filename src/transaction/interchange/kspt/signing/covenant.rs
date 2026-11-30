@@ -182,7 +182,9 @@ fn sign_covenant_candidate(
         if !seed_is_active(active_seed_index, seed_index) {
             continue;
         }
-        let Some(mut material) = covenant_material(context, seed_index, candidate.target) else {
+        let hint = tx.inputs[input_index].derivation_hint;
+        let Some(mut material) = covenant_material(context, seed_index, candidate.target, hint)
+        else {
             continue;
         };
         let signature = super::sign_input_with_optional_entropy(
@@ -213,13 +215,14 @@ fn covenant_material(
     context: &mut SigningContext,
     seed_index: usize,
     target: &[u8; 32],
+    hint: Option<crate::transaction::model::Derivation>,
 ) -> Option<super::context::SigningKeyMaterial> {
     if context.account_xonly(seed_index) == Some(*target) {
         context.account_material(seed_index)
     } else {
         context
             .cached_address_material(seed_index, target)
-            .or_else(|| context.kip22_material(seed_index, target))
+            .or_else(|| context.kip22_material(seed_index, target, hint))
     }
 }
 

@@ -4,9 +4,9 @@ use crate::{
     wallet::{
         account::{
             balance::{self, BalanceInfo},
-            derivation::{self, Kip22Address, WalletData},
+            derivation::{self, WalletData},
+            hidden_key::{self, HiddenKeyBatch},
         },
-        derivation::kip22::Chain,
         mnemonic::bip39,
     },
 };
@@ -42,17 +42,29 @@ impl WalletApi {
         derivation::extend_addresses(wallet, receive, change, &self.prefix).map_err(Error::Wallet)
     }
 
-    /// KIP-22 addresses below the account kpub at m/22'/111111'/account'. Keep
-    /// that kpub private: it reveals every public key in the account.
-    pub fn kip22_addresses(
+    /// Import a hidden-key (KIP-22) wallet from its account kpub at
+    /// m/22'/111111'/0'. Keep that kpub private: it reveals every public key in
+    /// the account.
+    pub fn import_hidden_key_kpub(&self, kpub: &str) -> Result<WalletData> {
+        hidden_key::import_hidden_key_kpub(kpub, &self.prefix).map_err(Error::Wallet)
+    }
+
+    pub fn import_hidden_key_kpub_raw(&self, payload: &[u8]) -> Result<WalletData> {
+        hidden_key::import_hidden_key_kpub_raw(payload, &self.prefix).map_err(Error::Wallet)
+    }
+
+    /// Start a hidden-key wallet from an address batch its signer exported.
+    pub fn import_hidden_key_batch(&self, batch: &HiddenKeyBatch) -> Result<WalletData> {
+        hidden_key::import_hidden_key_batch(batch, &self.prefix).map_err(Error::Wallet)
+    }
+
+    /// Append a later batch from the same signer account.
+    pub fn append_hidden_key_batch(
         &self,
-        kpub: &str,
-        chain: Chain,
-        start: u32,
-        count: u32,
-    ) -> Result<Vec<Kip22Address>> {
-        derivation::derive_kip22_addresses(kpub, chain, start, count, &self.prefix)
-            .map_err(Error::Wallet)
+        wallet: &WalletData,
+        batch: &HiddenKeyBatch,
+    ) -> Result<WalletData> {
+        hidden_key::append_hidden_key_batch(wallet, batch, &self.prefix).map_err(Error::Wallet)
     }
 
     pub async fn utxos(&self, wallet: &WalletData) -> Result<Vec<UtxoEntry>> {

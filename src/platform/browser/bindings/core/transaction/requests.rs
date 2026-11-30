@@ -8,8 +8,9 @@ use wasm_bindgen::JsValue;
 use crate::{
     chain::utxo::UtxoEntry,
     transaction::builder::{
-        CovenantBuildRequest, CovenantEncoding, CovenantFundingPolicy, GlobalThreadPolicy,
-        GlobalThreadTopupRequest, GlobalThreadWithdrawalRequest, MultisigConsolidationRequest,
+        planning::wallet_coins, CovenantBuildRequest, CovenantEncoding, CovenantFundingPolicy,
+        GlobalThreadPolicy, GlobalThreadTopupRequest, GlobalThreadWithdrawalRequest,
+        MultisigConsolidationRequest,
     },
     wallet::account::derivation::WalletData,
 };
@@ -167,6 +168,7 @@ impl GlobalThreadWithdrawalJson {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct GlobalThreadTopupJson {
     thread_utxo: UtxoEntry,
+    wallet: WalletData,
     wallet_utxos: Vec<UtxoEntry>,
     covenant_script_public_key_hex: String,
     redeem_script_hex: String,
@@ -186,9 +188,11 @@ impl GlobalThreadTopupJson {
             &self.covenant_id_hex,
         )?;
         let fee = decimal(&self.fee_sompi, "fee")?;
+        let wallet_inputs = wallet_coins::wallet_inputs(&self.wallet, self.wallet_utxos)
+            .map_err(|error| JsValue::from_str(&error))?;
         Ok(plan(GlobalThreadTopupRequest {
             thread_utxo: self.thread_utxo,
-            wallet_utxos: &self.wallet_utxos,
+            wallet_inputs: &wallet_inputs,
             covenant_script_public_key: &scripts.covenant_script,
             redeem_script: &scripts.redeem_script,
             covenant_id: &scripts.covenant_id,

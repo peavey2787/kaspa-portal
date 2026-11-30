@@ -248,6 +248,37 @@ pub fn derive_account_raw_kpub_payload(
     Ok(XPUB_PAYLOAD_LEN)
 }
 
+/// Derive the hidden-key (KIP-22) account key at m/22'/111111'/0' and write
+/// its raw 78-byte payload. It reveals every public key behind the account's
+/// hidden-key addresses, so a signer exports it only behind a warning.
+pub fn derive_kip22_raw_kpub_payload(
+    seed: &[u8; 64],
+    out: &mut [u8; XPUB_PAYLOAD_LEN],
+) -> Result<usize, Bip32Error> {
+    let parent_key = derive_path(seed, &[0x8000_0016, 0x8001_B207])?;
+    let parent_pubkey = parent_key.public_key_compressed()?;
+    let account_key = crate::wallet::derivation::kip22::derive_account_key(seed, 0)?;
+    write_account_payload(
+        &account_key,
+        parent_fingerprint(&parent_pubkey),
+        ACCOUNT_KEY_CHILD_INDEX,
+        out,
+    )?;
+    Ok(XPUB_PAYLOAD_LEN)
+}
+
+/// The hidden-key (KIP-22) account key in canonical `kpub1:` text.
+pub fn derive_and_serialize_kip22_kpub(
+    seed: &[u8; 64],
+    out: &mut [u8; KPUB_MAX_LEN],
+) -> Result<usize, Bip32Error> {
+    let mut payload = [0u8; XPUB_PAYLOAD_LEN];
+    let result = derive_kip22_raw_kpub_payload(seed, &mut payload)
+        .and_then(|_| encode_kpub_text(&payload, out));
+    zeroize_bytes(&mut payload);
+    result
+}
+
 /// Convert canonical `kpub1:` text to its raw payload.
 pub fn kpub_text_to_raw(
     text: &[u8],

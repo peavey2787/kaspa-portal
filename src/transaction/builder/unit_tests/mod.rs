@@ -1,12 +1,43 @@
 mod boundaries;
+mod hidden_key;
 mod priced;
 
-use crate::chain::utxo::UtxoEntry;
+use crate::{chain::utxo::UtxoEntry, transaction::mass::SignedInputShape};
 
+use super::model::PlannedInput;
 use super::pskb::{
     plan_global_thread_topup, plan_global_thread_withdrawal, GlobalThreadPlanError,
     GlobalThreadPolicy, GlobalThreadTopupRequest, GlobalThreadWithdrawalRequest,
 };
+
+/// Plain P2PK wallet inputs over `utxos`.
+fn p2pk_inputs(utxos: &[UtxoEntry]) -> Vec<PlannedInput> {
+    utxos.iter().cloned().map(PlannedInput::p2pk).collect()
+}
+
+/// The mass fee of a send from P2PK coins.
+fn p2pk_send_fee(
+    selected: &[UtxoEntry],
+    selected_total: u64,
+    amount: u64,
+    requested_fee: u64,
+    payload_len: usize,
+    output_script_lengths: &[usize],
+    fee_rate: u64,
+) -> Result<u64, String> {
+    super::standard::storage_mass_fee(
+        selected,
+        selected_total,
+        super::standard::SendShape {
+            amount,
+            requested_fee,
+            payload_len,
+            output_script_lengths,
+            input_shape: SignedInputShape::P2PK,
+        },
+        fee_rate,
+    )
+}
 
 fn utxo(transaction_byte: u8, index: u32, amount: u64) -> UtxoEntry {
     UtxoEntry {
@@ -376,7 +407,7 @@ fn global_thread_topup_matches_mixed_input_shape() {
 
     let planned = plan_global_thread_topup(GlobalThreadTopupRequest {
         thread_utxo: thread.clone(),
-        wallet_utxos: &[wallet_one.clone(), wallet_two.clone()],
+        wallet_inputs: &p2pk_inputs(&[wallet_one.clone(), wallet_two.clone()]),
         covenant_script_public_key: &[0xaa, 0xbb],
         redeem_script: &[0x51, 0xac],
         covenant_id: &covenant_id,
@@ -661,6 +692,7 @@ fn watch_wallet() -> crate::wallet::account::derivation::WalletData {
         change_addresses: vec![change],
         next_receive_index: 0,
         next_change_index: 0,
+        ..Default::default()
     }
 }
 
@@ -902,7 +934,7 @@ fn global_thread_planning_reports_monetary_overflow_instead_of_panicking() {
     assert!(matches!(
         plan_global_thread_topup(GlobalThreadTopupRequest {
             thread_utxo: utxo(0xe3, 0, 1),
-            wallet_utxos: &overflowing,
+            wallet_inputs: &p2pk_inputs(&overflowing),
             covenant_script_public_key: &covenant_script,
             redeem_script: &redeem_script,
             covenant_id: &covenant_id,
@@ -918,7 +950,7 @@ fn global_thread_planning_reports_monetary_overflow_instead_of_panicking() {
     assert!(matches!(
         plan_global_thread_topup(GlobalThreadTopupRequest {
             thread_utxo: utxo(0xe5, 0, 1),
-            wallet_utxos: &max_wallet,
+            wallet_inputs: &p2pk_inputs(&max_wallet),
             covenant_script_public_key: &covenant_script,
             redeem_script: &redeem_script,
             covenant_id: &covenant_id,
@@ -997,7 +1029,7 @@ fn global_thread_paths_are_chosen_by_explicit_selectors_over_the_real_script() {
     );
     let topup = plan_global_thread_topup(GlobalThreadTopupRequest {
         thread_utxo: thread,
-        wallet_utxos: &[utxo(0x97, 1, 20_000_000)],
+        wallet_inputs: &p2pk_inputs(&[utxo(0x97, 1, 20_000_000)]),
         covenant_script_public_key: &[0xaa],
         redeem_script: &redeem,
         covenant_id: &[0x24; 32],
@@ -1016,7 +1048,7 @@ fn global_thread_paths_are_chosen_by_explicit_selectors_over_the_real_script() {
 
     let malformed = plan_global_thread_topup(GlobalThreadTopupRequest {
         thread_utxo: utxo(0x98, 0, 50_000_000),
-        wallet_utxos: &[utxo(0x99, 1, 20_000_000)],
+        wallet_inputs: &p2pk_inputs(&[utxo(0x99, 1, 20_000_000)]),
         covenant_script_public_key: &[0xaa],
         redeem_script: &[0x67],
         covenant_id: &[0x24; 32],

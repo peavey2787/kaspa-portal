@@ -2,6 +2,7 @@ use super::{
     CovenantExecution, CovenantInputPolicy, PskbGlobalPlan, PskbInputPlan, PskbOutputPlan, PskbPlan,
 };
 use crate::chain::utxo::UtxoEntry;
+use crate::transaction::builder::model::PlannedInput;
 use core::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -283,7 +284,9 @@ pub struct GlobalThreadTopupPlan {
 
 pub struct GlobalThreadTopupRequest<'a> {
     pub thread_utxo: UtxoEntry,
-    pub wallet_utxos: &'a [UtxoEntry],
+    /// The wallet coins topping up the thread, shaped by
+    /// [`wallet_inputs`](crate::transaction::builder::planning::wallet_coins::wallet_inputs).
+    pub wallet_inputs: &'a [PlannedInput],
     pub covenant_script_public_key: &'a [u8],
     pub redeem_script: &'a [u8],
     pub covenant_id: &'a [u8; 32],
@@ -295,14 +298,20 @@ pub fn plan_global_thread_topup(
 ) -> Result<GlobalThreadTopupPlan, GlobalThreadPlanError> {
     let GlobalThreadTopupRequest {
         thread_utxo,
-        wallet_utxos,
+        wallet_inputs,
         covenant_script_public_key,
         redeem_script,
         covenant_id,
         fee,
         policy,
     } = request;
-    let wallet_total = checked_utxo_total(wallet_utxos, "summing wallet top-up UTXOs")?;
+    let wallet_total = wallet_inputs.iter().try_fold(0u64, |total, input| {
+        total
+            .checked_add(input.utxo.amount)
+            .ok_or(GlobalThreadPlanError::ArithmeticOverflow {
+                operation: "summing wallet top-up UTXOs",
+            })
+    })?;
     if wallet_total <= fee {
         return Err(GlobalThreadPlanError::SelectedFundsTooLow {
             selected_total: wallet_total,
@@ -320,7 +329,7 @@ pub fn plan_global_thread_topup(
             operation: "subtracting fee from top-up continuation",
         })?;
     let execution = thread_execution(redeem_script, policy.topup_selector)?;
-    let mut inputs = Vec::with_capacity(1 + wallet_utxos.len());
+    let mut inputs = Vec::with_capacity(1 + wallet_inputs.len());
     inputs.push(PskbInputPlan::covenant(
         thread_utxo,
         covenant_script_public_key,
@@ -334,14 +343,7 @@ pub fn plan_global_thread_topup(
             execution: Some(execution),
         },
     ));
-    inputs.extend(wallet_utxos.iter().cloned().map(|utxo| {
-        let source_script_public_key = utxo.script_public_key.clone();
-        let block_daa_score = utxo.block_daa_score;
-        let mut input =
-            PskbInputPlan::p2pk(utxo, &source_script_public_key, Value::Array(Vec::new()));
-        input.block_daa_score = block_daa_score;
-        input
-    }));
+    inputs.extend(wallet_inputs.iter().map(PskbInputPlan::wallet));
     let outputs = vec![
         PskbOutputPlan::plain(continuation, covenant_script_public_key).with_binding_field(json!({
             "authorizingInput": 0,

@@ -269,14 +269,16 @@ fn every_pskb_payload_entry_point_admits_exactly_the_consensus_ceiling() {
         .unwrap_err()
         .contains("consensus limit"));
 
-    let input = crate::primitives::utxo::UtxoEntry {
-        tx_id: "22".repeat(32),
-        index: 0,
-        amount: 1_000_000,
-        script_public_key: [&[0x20][..], &[0x11; 32], &[0xac]].concat(),
-        block_daa_score: 0,
-        covenant_id: None,
-    };
+    let input = crate::transaction::builder::model::PlannedInput::p2pk(
+        crate::primitives::utxo::UtxoEntry {
+            tx_id: "22".repeat(32),
+            index: 0,
+            amount: 1_000_000,
+            script_public_key: [&[0x20][..], &[0x11; 32], &[0xac]].concat(),
+            block_daa_score: 0,
+            covenant_id: None,
+        },
+    );
     let output = pskb::PskbOutput {
         amount: 1_000,
         script: vec![0x51],

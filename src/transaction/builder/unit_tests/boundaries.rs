@@ -113,7 +113,7 @@ fn default_rate_fee(
     amount: u64,
     requested_fee: u64,
 ) -> Result<u64, String> {
-    super::super::standard::storage_mass_fee(
+    super::p2pk_send_fee(
         selected,
         selected_total,
         amount,

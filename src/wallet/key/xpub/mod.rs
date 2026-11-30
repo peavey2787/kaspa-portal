@@ -24,10 +24,10 @@ mod xprv;
 pub use constants::{KPUB_MAX_LEN, KPUB_TEXT_PREFIX, XPRV_MAX_LEN, XPUB_PAYLOAD_LEN};
 pub use kpub::{
     decode_kpub_or_xpub, decode_kpub_text, derive_account_raw_kpub_payload,
-    derive_and_serialize_kpub, derive_and_serialize_multisig_kpub, derive_multisig_account_parts,
-    encode_kpub_text, import_kpub, import_kpub_qr, import_kpub_raw, kpub_text_to_raw,
-    normalize_kpub_text, parse_kpub_parts, serialize_account_kpub, serialize_kpub,
-    serialize_kpub_parts, KpubParts,
+    derive_and_serialize_kip22_kpub, derive_and_serialize_kpub, derive_and_serialize_multisig_kpub,
+    derive_kip22_raw_kpub_payload, derive_multisig_account_parts, encode_kpub_text, import_kpub,
+    import_kpub_qr, import_kpub_raw, kpub_text_to_raw, normalize_kpub_text, parse_kpub_parts,
+    serialize_account_kpub, serialize_kpub, serialize_kpub_parts, KpubParts,
 };
 pub use xprv::{
     derive_and_serialize_xprv, import_xprv, import_xprv_with_metadata, serialize_account_key_xprv,

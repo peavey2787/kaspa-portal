@@ -1,12 +1,12 @@
 //! Every standard send and consolidation pays the feerate on its complete
 //! mass, including the KIP-9 storage mass of small outputs.
 
-use super::{decode_pskb_wire, utxo, watch_wallet};
+use super::{decode_pskb_wire, p2pk_send_fee, utxo, watch_wallet};
 use crate::transaction::builder::{
     planning::amounts::storage_mass_estimate,
     standard::{
         create_consolidation_from_utxos, create_send_from_utxos, create_send_selected_from_utxos,
-        prepare_send, storage_mass_fee, validate_recipient_amount, PreparedSend, SendPricing,
+        prepare_send, validate_recipient_amount, PreparedSend, SendPricing,
     },
 };
 
@@ -327,7 +327,7 @@ fn a_consolidation_pays_its_mass_fee_and_never_less_than_requested() {
 fn the_fee_estimate_honours_the_requested_fee_payload_and_monetary_range() {
     let selected = [utxo(0xc9, 0, 100_000_000)];
     let estimate = |requested_fee, payload_len| {
-        storage_mass_fee(
+        p2pk_send_fee(
             &selected,
             100_000_000,
             SMALL_PAYMENT,
@@ -341,7 +341,7 @@ fn the_fee_estimate_honours_the_requested_fee_payload_and_monetary_range() {
     assert!(estimate(50_000_000, 0) >= 50_000_000);
     assert!(estimate(300_000, 60 * 1024) > estimate(300_000, 0));
     crate::test_support::assert_err_text(
-        &storage_mass_fee(
+        &p2pk_send_fee(
             &[utxo(0xca, 0, u64::MAX)],
             u64::MAX,
             u64::MAX,
@@ -360,7 +360,7 @@ fn the_fee_estimate_converges_where_tiny_change_storage_mass_dominates() {
     // shrinks the change and raises its storage mass; 16 passes used to give
     // up ("did not converge") just short of the storage-dust boundary.
     let total = 42_558_152u64;
-    let fee = storage_mass_fee(
+    let fee = p2pk_send_fee(
         &[utxo(0xcb, 0, total)],
         total,
         SMALL_PAYMENT,
