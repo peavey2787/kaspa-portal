@@ -75,3 +75,25 @@ fn bip340_known_answer_constant_is_the_published_vector_zero() {
         SIGNATURE
     );
 }
+
+#[test]
+fn a_signature_that_fails_its_self_check_is_never_released() {
+    let private_key = [0x42u8; 32];
+    let message = [0x24u8; 32];
+    let signing_key = SigningKey::from_bytes((&private_key).into()).unwrap();
+    let public_key_x: [u8; 32] = signing_key.verifying_key().to_bytes().into();
+    let good = schnorr_sign_with_aux_rand(&private_key, &message, &[0x11u8; 32]).unwrap();
+    assert_eq!(released_signature(&public_key_x, &message, good), Ok(good));
+
+    for (index, mask) in [(0usize, 0x01u8), (40, 0x80)] {
+        let mut faulted = good;
+        faulted.bytes[index] ^= mask;
+        assert_eq!(
+            released_signature(&public_key_x, &message, faulted),
+            Err(SchnorrError::SigningFailed)
+        );
+    }
+    let mut other_key = public_key_x;
+    other_key[31] ^= 0x01;
+    assert!(released_signature(&other_key, &message, good).is_err());
+}

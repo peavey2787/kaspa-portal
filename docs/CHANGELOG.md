@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+`schnorr_sign_with_aux_rand`, and so every BIP340 signature the crate makes,
+now verifies the signature under the signer's own public key before
+returning it, as BIP340 recommends, and returns `SigningFailed` instead of a
+signature that does not verify. RustCrypto checks this only in debug builds.
+Nonces were already derived from the key, message and auxiliary randomness,
+so a weak random source could never leak a key; this closes the remaining
+path, a fault or bit flip while the signature is computed.
+
 Removed (breaking): the Oracle Model B scripts, `ContractApi::oracle()` and
 `OracleApi`, and the browser `oracleHeartbeatScript`,
 `oracleHeartbeatSigScript` and `oracleConsumerSigScript` bindings. Model B

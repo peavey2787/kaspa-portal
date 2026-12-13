@@ -69,6 +69,12 @@ pub fn schnorr_sign(
 /// This entry point exists for standards vectors and callers that can supply a
 /// reviewed 32-byte auxiliary random value. Host-side deterministic tooling may
 /// use [`schnorr_sign`]; device transaction signing must supply checked entropy.
+///
+/// Every signature is verified against the signing key's public key before it
+/// is returned, as BIP340 recommends. RustCrypto only does this in debug
+/// builds; release signers need it too, because a computation fault (a glitch
+/// or bit flip while `s` is computed) can produce a signature that leaks the
+/// private key. A signature that fails the check is never released.
 pub fn schnorr_sign_with_aux_rand(
     private_key: &[u8; 32],
     message: &[u8; 32],
@@ -79,9 +85,26 @@ pub fn schnorr_sign_with_aux_rand(
     let signature = signing_key
         .sign_raw(message, aux_rand)
         .map_err(|_| SchnorrError::SigningFailed)?;
-    Ok(SchnorrSignature {
-        bytes: signature.to_bytes(),
-    })
+    let public_key_x: [u8; 32] = signing_key.verifying_key().to_bytes().into();
+    released_signature(
+        &public_key_x,
+        message,
+        SchnorrSignature {
+            bytes: signature.to_bytes(),
+        },
+    )
+}
+
+/// Release a freshly computed signature only if it verifies under the signer's
+/// own public key; otherwise report a signing failure and drop it.
+fn released_signature(
+    public_key_x: &[u8; 32],
+    message: &[u8; 32],
+    signature: SchnorrSignature,
+) -> Result<SchnorrSignature, SchnorrError> {
+    schnorr_verify(public_key_x, message, &signature)
+        .map(|()| signature)
+        .map_err(|_| SchnorrError::SigningFailed)
 }
 
 #[inline(never)]
